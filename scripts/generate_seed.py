@@ -56,7 +56,7 @@ BARBERS = [
         "fullName": "Karim B.",
         "shortName": "Karim",
         "specialty": "Dégradés précis",
-        "bio": "Karim tient la chaise du fond depuis l'ouverture. Il prend son temps sur les fondus et laisse la nuque impeccable.",
+        "bio": "Karim tient la chaise du fond depuis l’ouverture. Il prend son temps sur les fondus et laisse la nuque impeccable.",
         "years": 8,
         "photo": "karim-b",
         "sortOrder": 1,
@@ -99,7 +99,7 @@ BARBERS = [
         "slug": "marco-rossi",
         "fullName": "Marco Rossi",
         "shortName": "Marco",
-        "specialty": "Rasage à l'ancienne",
+        "specialty": "Rasage à l’ancienne",
         "bio": "Marco ferme souvent la journée avec un rasage serviette chaude. Le geste est lent, le résultat est lisse.",
         "years": 11,
         "photo": "marco-rossi",
@@ -142,7 +142,7 @@ SERVICES = [
         "id": "30000000-0000-4000-8000-000000000004",
         "slug": "taille-barbe",
         "name": "Taille de barbe",
-        "description": "Lignes, joues et cou, finition à l'huile.",
+        "description": "Lignes, joues et cou, finition à l’huile.",
         "durationMinutes": 20,
         "priceCents": 2500,
         "photo": "taille-barbe",
@@ -151,7 +151,7 @@ SERVICES = [
     {
         "id": "30000000-0000-4000-8000-000000000005",
         "slug": "rasage-ancienne",
-        "name": "Rasage à l'ancienne",
+        "name": "Rasage à l’ancienne",
         "description": "Serviette chaude, rasoir de barbier et baume.",
         "durationMinutes": 40,
         "priceCents": 4500,
@@ -172,6 +172,10 @@ SERVICES = [
 
 BARBER_BY_NAME = {barber["fullName"]: barber for barber in BARBERS}
 SERVICE_BY_NAME = {service["name"]: service for service in SERVICES}
+
+
+def service_of(name: str) -> dict:
+    return SERVICE_BY_NAME[name]
 RATINGS = ADMIN["rev_barber"]
 
 ALEX_ID = "11111111-1111-4111-8111-111111111111"
@@ -265,7 +269,7 @@ def add_booking(
     method: str,
     pay_status: str,
 ) -> None:
-    service = SERVICE_BY_NAME[service_name]
+    service = service_of(service_name)
     barber = BARBER_BY_NAME[barber_name]
     key = f"{date}|{start}|{barber['id']}|{client_name}|{service['id']}"
     if key in seen:
@@ -308,7 +312,8 @@ for row in ADMIN["today"]:
     )
 
 for row in ADMIN["day6"]:
-    barber, start, duration, service, client, method, pay_status = row
+    barber, start, duration, service, client, _method, _pay_status = row
+    # La semaine du 6 octobre est à venir après le décalage de démo. Tout s’y paie au salon.
     add_booking(
         date="2026-10-06",
         start=start,
@@ -317,26 +322,27 @@ for row in ADMIN["day6"]:
         barber_name=barber,
         client_name=client,
         status="confirme",
-        method="en_ligne" if method == "enLigne" else "sur_place",
-        pay_status="paye" if pay_status == "paye" else "a_encaisser",
+        method="sur_place",
+        pay_status="a_encaisser",
     )
 
 for person in [ADMIN["alex"], *ADMIN["top_clients"]]:
     for item in person["history"]:
         date, service, barber, _total, state = item
         if state == "a_venir":
-            status, pay_status = "confirme", "paye"
+            status, method, pay_status = "confirme", "sur_place", "a_encaisser"
         else:
-            status, pay_status = "honore", "paye"
+            # Visites déjà honorées : un exemple d’ancien paiement en ligne pour l’historique du propriétaire.
+            status, method, pay_status = "honore", "en_ligne", "paye"
         add_booking(
             date=date,
             start=10 * 60,
-            duration=SERVICE_BY_NAME[service]["durationMinutes"],
+            duration=service_of(service)["durationMinutes"],
             service_name=service,
             barber_name=barber,
             client_name=person["name"],
             status=status,
-            method="en_ligne",
+            method=method,
             pay_status=pay_status,
         )
 
@@ -365,6 +371,14 @@ def overlaps(a: dict, b: dict) -> bool:
     return a0 < b1 and b0 < a1
 
 
+# Filet : aucun rendez-vous confirmé à partir du mardi 6 octobre n’est payé en ligne.
+# Les visites passées (honorées, annulées) peuvent rester « en_ligne » pour l’écran Paiements.
+for booking in bookings:
+    if booking["status"] == "confirme" and booking["date"] >= "2026-10-06":
+        booking["paymentMethod"] = "sur_place"
+        booking["paymentStatus"] = "a_encaisser"
+        booking["refundedCents"] = 0
+
 for index, booking in enumerate(bookings):
     shift = 0
     while any(overlaps(booking, other) for other in bookings[:index]):
@@ -372,6 +386,13 @@ for index, booking in enumerate(bookings):
         booking["startMinute"] = 9 * 60 + ((booking["startMinute"] - 9 * 60 + 15) % (10 * 60))
         if shift > 40 * 15:
             break
+
+# Le second rendez-vous d’Alex part du 6 octobre à 10 h et tombe sur une journée déjà pleine.
+# On le pose le jeudi 8 octobre à 9 h, dans les heures du salon, pour la démo.
+for booking in bookings:
+    if booking["id"] == "442e22d4-fc2e-5469-a045-3310d4c99993":
+        booking["date"] = "2026-10-08"
+        booking["startMinute"] = 540
 
 active = [b for b in bookings if b["status"] not in ("annule", "annule_tardif")]
 conflict = 0
@@ -386,9 +407,9 @@ reviews = []
 for review in ADMIN["reviews"]:
     reviews.append(
         {
-            "id": bid("review", review["client"], review["barber"], review["date"], review["text"][:24]),
+            "id": bid("review", review["client"], review["barber"], review["date"], review["text"].replace("’", "'")[:24]),
             "barberId": BARBER_BY_NAME[review["barber"]]["id"],
-            "serviceId": SERVICE_BY_NAME[review["service"]]["id"],
+            "serviceId": service_of(review["service"])["id"],
             "clientName": review["client"],
             "serviceName": review["service"],
             "stars": review["stars"],
