@@ -180,7 +180,7 @@ export default function AgendaScreen() {
           {cancelling ? `${cancelling.title} · ${formatTime(cancelling.startMinute)}` : ''}
         </Text>
         <Text variant="body-sm" color={theme.color.text.secondary}>
-          Un avis part au client. S’il reste moins de 24 h et que le rendez-vous est payé en ligne, des frais peuvent être retenus. Sur place, le même montant peut être dû à la prochaine visite.
+          Un avis part au client. Moins de 24 h, aucun montant n’est prélevé. Selon le réglage du salon, le même montant peut être dû à la prochaine visite.
         </Text>
         <Button
           label="Confirmer l’annulation"

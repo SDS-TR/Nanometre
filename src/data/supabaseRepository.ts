@@ -306,13 +306,6 @@ export function createSupabaseRepository(
       }
       return this.getBooking(created.id);
     },
-    async markPaid(bookingId) {
-      const current = await this.getBooking(bookingId);
-      if (current.status !== 'confirme') {
-        throw new Error('Paiement en cours de validation.');
-      }
-      return current;
-    },
     async confirmOnSite(bookingId) {
       await rows(supabase.rpc('confirm_on_site', { p_booking: bookingId }));
       return this.getBooking(bookingId);
@@ -342,15 +335,6 @@ export function createSupabaseRepository(
         p_body: body,
       });
       fail(error);
-    },
-    async prepareOnlinePayment(bookingId) {
-      const { data, error } = await supabase.functions.invoke('create-payment-intent', { body: { bookingId } });
-      fail(error);
-      const clientSecret = (data as { clientSecret?: string } | null)?.clientSecret ?? null;
-      if (!clientSecret) {
-        throw new Error('Stripe n’a pas renvoyé de PaymentIntent.');
-      }
-      return { mode: 'stripe' as const, clientSecret };
     },
     async validatePromo(input) {
       const data = await rows<{ ok?: boolean; code?: string; discountCents?: number; error?: string }>(

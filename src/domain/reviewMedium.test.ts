@@ -36,7 +36,7 @@ describe('revue moyenne', () => {
 
   it('nomme le paiement sur place sans parler d’un prélèvement', () => {
     expect(payButtonLabel('sur_place', 4024)).toBe('Confirmer la réservation');
-    expect(payButtonLabel('en_ligne', 4024)).toContain('Payer');
+    expect(payButtonLabel('en_ligne', 4024)).toBe('Confirmer la réservation');
   });
 
   it('libère un paiement abandonné après 15 minutes', () => {

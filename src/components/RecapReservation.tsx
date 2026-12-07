@@ -54,7 +54,7 @@ export function RecapReservation(props: Props) {
       <View style={{ backgroundColor: theme.color.info.subtle, borderRadius: theme.radius.md, padding: theme.space[3] }}>
         <Text variant="body-sm" color={theme.color.info.onSubtle}>
           {props.policyNote ??
-            'Annulation gratuite jusqu’à 24 h avant. Moins de 24 h : des frais de 50 % du prix avant taxes sont retenus si le rendez-vous est payé en ligne. Sur place, aucun frais par défaut.'}
+            'Annulation gratuite jusqu’à 24 h avant. Moins de 24 h : aucun prélèvement. Par défaut, le salon ne retient pas de frais.'}
         </Text>
       </View>
     </View>

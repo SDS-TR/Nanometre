@@ -86,6 +86,7 @@ describe('non-régression locale', () => {
     expect(booking.totalCents).toBe(0);
     expect(booking.status).toBe('confirme');
     expect(booking.paymentStatus).toBe('a_encaisser');
+    expect(booking.paymentMethod).toBe('sur_place');
     await data.signOut();
     await data.signIn('karim@lenanometre.ca', 'nanometre');
     const promo = (await data.listPromos()).find((item) => item.code === 'LIBRE100');

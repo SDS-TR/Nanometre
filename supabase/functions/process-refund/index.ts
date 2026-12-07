@@ -15,8 +15,8 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!stripeSecret || !supabaseUrl || !anonKey || !serviceKey) {
-    return json({ error: 'Stripe ou Supabase n’est pas configuré.' }, 500);
+  if (!supabaseUrl || !anonKey || !serviceKey) {
+    return json({ error: 'Supabase n’est pas configuré.' }, 500);
   }
   const authorization = req.headers.get('Authorization');
   if (!authorization) {
@@ -57,6 +57,10 @@ serve(async (req) => {
   const job = claimed.data as { amount?: number; key?: string; intentId?: string } | null;
   if (!job?.intentId || !job.amount || !job.key) {
     return json({ issued: false });
+  }
+  if (!stripeSecret) {
+    await admin.rpc('mark_refund_job', { p_key: job.key, p_ok: false, p_error: 'Stripe n’est pas configuré.' });
+    return json({ error: 'Stripe n’est pas configuré.' }, 500);
   }
   const stripe = new Stripe(stripeSecret, { apiVersion: STRIPE_API_VERSION, httpClient: Stripe.createFetchHttpClient() });
   try {

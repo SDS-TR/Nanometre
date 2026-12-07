@@ -336,9 +336,9 @@ function placeDemoLateCancel(state: State, now: Date) {
       gstCents: taxes.gstCents,
       qstCents: taxes.qstCents,
       totalCents: taxes.totalCents,
-      paymentMethod: 'en_ligne',
+      paymentMethod: 'sur_place',
       status: 'confirme',
-      paymentStatus: 'paye',
+      paymentStatus: 'a_encaisser',
       refundedCents: 0,
       feeCents: 0,
       feeGstCents: 0,
@@ -878,7 +878,6 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         price = 0;
       }
       const taxes = computeLineTaxes(price);
-      const offered = taxes.totalCents === 0;
       const booking: BookingRecord = {
         id: crypto.randomUUID(),
         clientId: user.id,
@@ -892,9 +891,9 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         gstCents: taxes.gstCents,
         qstCents: taxes.qstCents,
         totalCents: taxes.totalCents,
-        paymentMethod: input.paymentMethod,
-        status: offered || input.paymentMethod !== 'en_ligne' ? 'confirme' : 'en_attente_paiement',
-        paymentStatus: offered || input.paymentMethod !== 'en_ligne' ? 'a_encaisser' : 'en_attente',
+        paymentMethod: 'sur_place',
+        status: 'confirme',
+        paymentStatus: 'a_encaisser',
         refundedCents: 0,
         feeCents: 0,
         feeGstCents: 0,
@@ -910,20 +909,6 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       if (booking.status === 'confirme') {
         admin.notifyConfirmed(booking);
       }
-      emit();
-      return present(state, booking);
-    },
-    async markPaid(bookingId) {
-      await ready;
-      const user = requireUser();
-      const booking = state.bookings.find((item) => item.id === bookingId && item.clientId === user.id);
-      if (!booking || booking.status !== 'en_attente_paiement') {
-        throw new Error('Ce paiement ne peut pas être confirmé.');
-      }
-      booking.status = 'confirme';
-      booking.paymentStatus = 'paye';
-      booking.paymentMethod = 'en_ligne';
-      admin.notifyConfirmed(booking);
       emit();
       return present(state, booking);
     },
@@ -979,18 +964,16 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       if (!quote.allowed) {
         throw new Error(quote.reason === 'deja_annule' ? 'Ce rendez-vous est déjà annulé.' : 'Ce rendez-vous ne peut plus être annulé.');
       }
-      booking.status = quote.feeApplies ? 'annule_tardif' : 'annule';
+      booking.status = 'annule';
       booking.refundedCents = quote.refundCents;
-      booking.feeCents = quote.feeCents;
-      booking.feeGstCents = quote.extraction?.gstCents ?? 0;
-      booking.feeQstCents = quote.extraction?.qstCents ?? 0;
-      booking.feeHtCents = quote.feeApplies ? (quote.extraction?.netCents ?? 0) : 0;
+      booking.feeCents = 0;
+      booking.feeGstCents = 0;
+      booking.feeQstCents = 0;
+      booking.feeHtCents = 0;
       booking.feeOwingCents = quote.feeOwingCents;
-      if (quote.feeApplies) {
-        booking.paymentStatus = 'rembourse_partiel';
-      } else if (booking.paymentStatus === 'paye') {
+      if (quote.refundCents > 0 && booking.paymentStatus === 'paye') {
         booking.paymentStatus = 'rembourse';
-      } else {
+      } else if (booking.paymentStatus !== 'paye') {
         booking.paymentStatus = 'echoue';
       }
       if (booking.loyaltyRedeemed) {
@@ -1031,10 +1014,6 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         date: zonedParts(new Date()).isoDate,
       });
       emit();
-    },
-    async prepareOnlinePayment() {
-      await ready;
-      return { mode: 'demo', clientSecret: null };
     },
     async validatePromo(input) {
       await ready;

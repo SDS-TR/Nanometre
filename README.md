@@ -1,6 +1,6 @@
 # Le Nanomètre
 
-Application mobile du salon de barbier pour hommes, à Québec. Phase 1 : l’espace client, de la vitrine jusqu’au paiement, en français (Québec), montants en dollars canadiens.
+Application mobile du salon de barbier pour hommes, à Québec. Phase 1 : l’espace client, de la vitrine jusqu’à la réservation, en français (Québec), montants en dollars canadiens. Le client paie au salon.
 
 Le thème sombre est le défaut. Le thème clair suit le réglage du profil. Toutes les couleurs, les espacements (grille de 4 px) et la typographie (Playfair Display SemiBold, Inter) viennent de `src/theme.ts`, lu par `useTheme`.
 
@@ -31,7 +31,7 @@ Si `npm install` s’arrête sur un conflit de dépendances, relancer avec `npm 
 - **Web** : appuyer sur `w`. Le script `npm run web` ouvre aussi le navigateur sur http://127.0.0.1:43123.
 - **Expo Go** : installer Expo Go sur le téléphone, le mettre sur le même Wi-Fi que le PC, puis scanner le QR code du terminal. Sur Windows, autoriser Node dans le pare-feu si le téléphone ne joint pas Metro.
 
-Sans variable d’environnement, ou avec `EXPO_PUBLIC_DATA_SOURCE=local` dans `.env`, les données restent dans l’application : catalogue, rendez-vous de démonstration et comptes ci-dessous. Ne pas y coller de clé secrète Stripe ni de clé `service_role`.
+Sans variable d’environnement, ou avec `EXPO_PUBLIC_DATA_SOURCE=local` dans `.env`, les données restent dans l’application : catalogue, rendez-vous de démonstration et comptes ci-dessous. Ne pas y coller de clé `service_role`. L’application n’a plus de clé Stripe.
 
 `EXPO_PUBLIC_SENTRY_DSN` vide : aucun envoi Sentry, et `Sentry.init` n’est pas appelé. Ne pas définir ce DSN avant l’EFVP décrite plus bas. `EXPO_PUBLIC_DEMO_DATE=1` n’agit qu’en développement (`__DEV__`) : l’espace équipe s’ouvre alors sur le 3 octobre 2026. Sinon, la date est celle du jour à Québec (`America/Toronto`).
 
@@ -53,13 +53,13 @@ npm test
 
 Onglets : Accueil, Coiffeurs, Rendez-vous, Profil.
 
-Réserver : prestation, coiffeur (ou « Peu importe »), créneau, récapitulatif, paiement, confirmation. Les créneaux sont au quart d’heure, du mardi au samedi, de 9 h à 19 h. Rien ne se termine après 19 h. Une prestation de 20 min occupe un palier de 30 min ; l’heure affichée reste la durée réelle.
+Réserver : prestation, coiffeur (ou « Peu importe »), créneau, récapitulatif, confirmation. Les créneaux sont au quart d’heure, du mardi au samedi, de 9 h à 19 h. Rien ne se termine après 19 h. Une prestation de 20 min occupe un palier de 30 min ; l’heure affichée reste la durée réelle.
 
-Le récapitulatif d’une coupe + barbe à 55,00 $ affiche TPS 2,75 $, TVQ 5,49 $, total 63,24 $. Chaque taxe est arrondie au cent sur le montant avant taxes.
+Le récapitulatif d’une coupe + barbe à 55,00 $ affiche TPS 2,75 $, TVQ 5,49 $, total 63,24 $, et la ligne « Paiement au salon ». Chaque taxe est arrondie au cent sur le montant avant taxes. Le bouton est « Confirmer la réservation » (ou « Confirmer · coupe offerte » si le total est 0). Il n’y a plus d’étape « Payer en ligne ».
 
-Paiement : « Payer en ligne » ou « Payer sur place ». Carte, Apple Pay et Google Pay vivent dans la feuille Stripe, pas dans l’écran. Sur un build natif avec `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, l’app ouvre PaymentSheet. Sur le web, une feuille de démonstration reprend le même libellé : la carte `4242…` réussit, `4000…0002` est refusée.
+Le client paie au fauteuil, en argent ou par carte au comptoir. Le rendez-vous est confirmé tout de suite, avec le statut « à encaisser ». Le propriétaire le marque payé en honorant la visite. L’écran Paiements du propriétaire reste en place.
 
-Annulation gratuite jusqu’à 24 h avant le rendez-vous (24 h pile est encore gratuit). Plus tard, et seulement si le rendez-vous en ligne est déjà payé, le salon retient 50 % du prix avant taxes, taxes incluses. Pour 27,50 $ : TPS 1,31 $, TVQ 2,49 $, hors taxes 23,70 $, remboursement 35,74 $. La formule est celle de Revenu Québec (pas une division par 1,14975).
+Annulation gratuite jusqu’à 24 h avant le rendez-vous (24 h pile est encore gratuit). Moins de 24 h, rien n’est prélevé sur une carte. Par défaut, le salon ne retient pas de frais. S’il a choisi « Dû à la prochaine », 50 % du prix avant taxes est noté pour la visite suivante, sans encaissement immédiat. Pour 27,50 $ : TPS 1,31 $, TVQ 2,49 $, hors taxes 23,70 $. La formule est celle de Revenu Québec (pas une division par 1,14975). Un paiement en ligne déjà capturé avant ce changement n’est plus amputé de 50 % : l’annulation tardive ne bouge pas la carte. Au-delà de 24 h, ce paiement déjà capturé est encore remboursé en entier, si la clé Stripe secrète est toujours en place.
 
 Fidélité : 1 point par dollar avant taxes, arrondi vers le bas, au moment où la visite est honorée. Dix coupes donnent une coupe offerte (prix et taxes à 0). Alex a 7 visites, 280 points et 7 tampons dans le jeu de données.
 
@@ -74,7 +74,7 @@ src/domain/           créneaux, taxes, frais, fidélité, droits, promos, notif
 src/data/             dépôt local ou Supabase, même interface
 src/components/       composants de base, cartes métier, TabBarAdmin
 supabase/migrations/  schéma, RLS, fonctions
-supabase/functions/   PaymentIntent, webhook Stripe, envoi des notifications
+supabase/functions/   webhook et remboursements Stripe historiques, envoi des notifications
 ```
 
 La logique métier est dans `src/domain`. Le dépôt local et les fonctions SQL appliquent les mêmes règles. Les tests de `src/domain` verrouillent les exemples du brief.
@@ -110,42 +110,24 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=eyJ…
 
 Le dernier propriétaire actif ne peut pas être rétrogradé ni désactivé. Un changement de rôle, une désactivation et une annulation écrivent dans `audit_log`.
 
-### Stripe (mode test)
+### Stripe (historique)
 
-1. Clé publiable dans `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
-2. Déployer les fonctions :
+L’application ne crée plus de paiement en ligne. `create-payment-intent` répond 410 et n’appelle plus Stripe. Il n’y a plus de clé publiable, ni de PaymentSheet, ni d’Apple Pay ou de Google Pay.
 
-```bash
-supabase functions deploy create-payment-intent
-supabase functions deploy stripe-webhook
-supabase functions deploy process-refund
-supabase functions deploy abandon-checkout
-supabase functions deploy delete-account
-supabase functions deploy dispatch-notifications
-supabase functions deploy expire-checkouts
-supabase secrets set STRIPE_SECRET_KEY=sk_test_… STRIPE_WEBHOOK_SECRET=whsec_… CRON_SECRET=… EXPO_ACCESS_TOKEN=…
-```
+Ce qui reste sert uniquement aux paiements déjà capturés : remboursement d’une annulation gratuite, remboursement d’un ancien frais, abandon d’un PaymentIntent encore ouvert, suppression de compte. Le propriétaire encaisse les nouvelles visites au salon (argent ou carte au comptoir) ; cet encaissement n’appelle pas Stripe.
 
-`create-payment-intent` vérifie la session, lit le total du rendez-vous et crée un PaymentIntent en CAD. Le client appelle ensuite :
+Tant qu’il reste des lignes dans `refund_jobs` ou `stripe_intent_jobs`, garder `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET`, et laisser le webhook. Quand ces files sont vides et qu’aucun PaymentIntent ouvert ne doit plus être annulé ou remboursé, le propriétaire peut, dans ses tableaux (ce dépôt ne le fait pas) :
 
-```ts
-initPaymentSheet({
-  merchantDisplayName: 'Le Nanomètre',
-  paymentIntentClientSecret,
-  applePay: { merchantCountryCode: 'CA' },
-  googlePay: { merchantCountryCode: 'CA', currencyCode: 'CAD', testEnv: __DEV__ },
-  defaultBillingDetails: { address: { country: 'CA' } },
-  returnURL: 'lenanometre://stripe-redirect',
-});
-```
+- retirer `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` des secrets EAS, s’il y est encore ;
+- désactiver l’endpoint du webhook Stripe, puis supprimer le secret `STRIPE_WEBHOOK_SECRET` ;
+- supprimer `STRIPE_SECRET_KEY` ;
+- retirer l’identifiant marchand Apple `merchant.ca.lenanometre` s’il avait été créé seulement pour cette app.
 
-Seul le webhook `stripe-webhook` confirme un paiement en ligne, après `constructEventAsync`, et seulement si l’identifiant du PaymentIntent, le montant reçu et la devise CAD correspondent. L’app interroge le rendez-vous ; elle n’appelle plus `confirm_online_payment`. L’URL à coller dans le tableau Stripe est `https://<projet>.supabase.co/functions/v1/stripe-webhook`. Événements : `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.updated`, `charge.dispute.created`. Un remboursement part de `process-refund` (`stripe.refunds.create`) et se termine quand le webhook passe le paiement à `rembourse`.
-
-Identifiant marchand Apple prévu : `merchant.ca.lenanometre` (à remplacer par le vrai Merchant ID).
+`process-refund` et le cron `process-refunds` tournent sans clé Stripe tant qu’il n’y a pas de remboursement à émettre. `expire-checkouts` libère les rendez-vous abandonnés dans la base même sans clé ; il n’annule le PaymentIntent chez Stripe que si la clé est là.
 
 ### Builds EAS
 
-Profils dans `eas.json` : `development` et `preview` restent en source locale. `production` force `EXPO_PUBLIC_DATA_SOURCE=supabase` et refuse de démarrer si l’URL ou la clé anon manque. Schéma d’URL `lenanometre`, iOS `ca.lenanometre.app`, Android `ca.lenanometre.app` avec sauvegarde automatique désactivée. Architecture nouvelle et Hermes, fournis par Expo SDK 57.
+Profils dans `eas.json` : `development` et `preview` restent en source locale. `production` force `EXPO_PUBLIC_DATA_SOURCE=supabase` et refuse de démarrer si l’URL ou la clé anon manque. Schéma d’URL `lenanometre`, iOS `ca.lenanometre.app`, Android `ca.lenanometre.app` avec sauvegarde automatique désactivée. Architecture nouvelle et Hermes, fournis par Expo SDK 58.
 
 ```bash
 eas build --profile development --platform ios
@@ -173,7 +155,7 @@ Honorer une visite confirmée dont l’heure est passée ajoute les points et le
 
 Au récapitulatif, un code promo est validé avant les taxes. `BIENVENUE10` est encore valable en octobre 2026. `ETE20` est épuisé.
 
-L’annulation tardive payée sur place est un réglage du salon : aucun frais (défaut) ou montant dû à la prochaine visite. Le paiement en ligne garde les frais de 50 %.
+L’annulation tardive est un réglage du salon : aucun frais (défaut) ou montant dû à la prochaine visite. Aucun des deux ne prélève une carte.
 
 ## Notifications
 
@@ -201,26 +183,27 @@ Le dépôt ne déploie pas le projet hébergé. Avant la première mise en produ
 - Ne jamais mettre l’URL du projet hébergé dans `DATABASE_URL` pour lancer les tests : la suite Postgres efface `public` et `auth`. Elle refuse tout hôte autre que localhost, 127.0.0.1 ou ::1, ainsi qu’un paramètre `host` ou `hostaddr` (même si l’hôte affiché est local), sauf `ALLOW_DISPOSABLE_TEST_DB=1` sur une base jetable. Préférer `TEST_DATABASE_URL`.
 - Auth : confirmation de courriel, mot de passe d’au moins 12 caractères, HIBP si le plan le permet, limites de débit, CAPTCHA sur inscription, connexion et OTP, expiration OTP d’au plus une heure, invitations de 24 h. Site URL `https://lenanometre.ca`. Liste de redirection : uniquement `https://lenanometre.ca/auth/callback` (retirer localhost, `lenanometre://` et les jokers). Le fichier `config.toml` garde localhost pour `supabase start` local. Activer le TOTP (Auth, Multi-Factor). Changement de courriel sécurisé.
 - Modèle d’invitation : `https://lenanometre.ca/auth/callback?token_hash={{ .TokenHash }}&type=invite`. Le lien magique reste `{{ .ConfirmationURL }}`.
-- Déployer les fonctions. `verify_jwt = false` pour `stripe-webhook`, `dispatch-notifications`, `expire-checkouts`, `process-refunds`, `purge-notes`. `verify_jwt = true` pour `create-payment-intent`, `process-refund`, `delete-account`, `abandon-checkout`, `invite-team-member`. Les crons envoient `Authorization: Bearer $CRON_SECRET`.
-- Secrets : `STRIPE_SECRET_KEY` de préférence une clé restreinte `rk_live_` (PaymentIntents et remboursements), `STRIPE_WEBHOOK_SECRET` de l’endpoint live, `CRON_SECRET` d’au moins 32 caractères distinct de la clé service, `EXPO_ACCESS_TOKEN`, `INVITE_REDIRECT_URL=https://lenanometre.ca/auth/callback`. Ne pas activer la suppression de compte tant que la clé Stripe est absente.
-- Événements Stripe : `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.updated`, `charge.dispute.created`. Version d’API de l’endpoint : `2025-08-27.basil`. Une relivraison pendant le bail de cinq minutes reçoit 503, pour que Stripe réessaie ; un événement déjà traité reçoit 200. Endpoints et secrets de test et de live séparés. Merchant ID Apple `merchant.ca.lenanometre`. Google Pay de production, sans `EXPO_PUBLIC_GOOGLE_PAY_TEST`.
+- Déployer les fonctions. `verify_jwt = false` pour `stripe-webhook`, `dispatch-notifications`, `expire-checkouts`, `process-refunds`, `purge-notes`. `verify_jwt = true` pour `create-payment-intent` (elle refuse, sans créer de PaymentIntent), `process-refund`, `delete-account`, `abandon-checkout`, `invite-team-member`. Les crons envoient `Authorization: Bearer $CRON_SECRET`.
+- Appliquer la migration `20261206120000_onsite_payment_only` après les précédentes. Elle ne supprime ni colonne ni table. Elle force les nouvelles réservations au paiement au salon et retire le prélèvement de 50 % sur carte.
+- Secrets : `CRON_SECRET` d’au moins 32 caractères distinct de la clé service, `EXPO_ACCESS_TOKEN`, `INVITE_REDIRECT_URL=https://lenanometre.ca/auth/callback`. `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET` ne servent plus qu’aux remboursements et PaymentIntents déjà ouverts. On peut les retirer quand `refund_jobs` et `stripe_intent_jobs` sont vides. Ne pas les coller dans l’application.
+- Si le webhook Stripe est encore actif : événements `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.updated`, `charge.dispute.created`. Version d’API de l’endpoint : `2025-08-27.basil`. Une relivraison pendant le bail de cinq minutes reçoit 503, pour que Stripe réessaie ; un événement déjà traité reçoit 200. Après le retrait du webhook, ces événements ne sont plus nécessaires. Il n’y a plus de Merchant ID Apple ni de Google Pay à configurer pour l’app.
 - Cron : déposer `CRON_SECRET` dans Vault, le lire dans le job, ne pas le coller en clair dans `cron.job`. `dispatch-notifications` chaque minute, `expire-checkouts` toutes les 5 minutes, `process-refunds` chaque minute, `purge-notes` chaque nuit. Rapprochement : `select booking_id, refunded_cents, stripe_refund_cents from payments where status = 'remboursement_en_cours' and refunded_cents > stripe_refund_cents;`
 - Le propriétaire enrôle le TOTP sur `/mfa`. Les sessions suivantes redemandent le code avant l’espace propriétaire. Le serveur exige aal2 pour le tableau de bord, les clients, les déplacements, les chaises, les blocages et la modération, en plus de l’argent, de l’équipe et des réglages. Un coiffeur garde son horaire, son agenda et la lecture des avis sans cette étape. Activer la sécurité renforcée des push Expo. Publier `https://lenanometre.ca/.well-known/apple-app-site-association` (JSON, sans extension, `application/json`, sans redirection) et `assetlinks.json` avec le certificat de signature Play. La région du projet Supabase (`ca-central-1` de préférence) ne se change pas après création. Vérifier aussi les régions des journaux Stripe et Expo (Loi 25). Le projet de mise en scène est distinct de la production, en mode test Stripe. Valider le chiffrement de session sur un iPhone et un Android réels (Expo Go ou build EAS) : il n’utilise plus WebCrypto. L’essai B-2 est à refaire sur ces appareils avec `react-native-get-random-values` 1.11.0 (version épinglée par Expo, ne pas la remonter) : connexion, fermeture forcée du processus, réouverture, session toujours là.
 - Plancher de version : `salon_public()` renvoie `minAppVersion`, lu dans `salon_settings.min_app_version` (défaut `1.0.0`). L’application compare la version du binaire à cette valeur serveur. `extra.minimumVersion` n’existe plus : un binaire ne peut pas se juger trop vieux à partir de sa propre config. Pour forcer un plancher : `update salon_settings set min_app_version = '1.1.0' where id = 1;` puis publier un binaire au moins aussi récent. Tant que l’OTA est éteinte, un binaire trop ancien affiche l’écran qui demande l’App Store ou le Play Store.
-- EAS production : `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_live_…`). Optionnel : `EXPO_PUBLIC_SENTRY_DSN`. Ne pas définir `EXPO_PUBLIC_DEMO_DATE` en production.
+- EAS production : `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Optionnel : `EXPO_PUBLIC_SENTRY_DSN`. Ne pas définir `EXPO_PUBLIC_DEMO_DATE` en production. Retirer `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` et `EXPO_PUBLIC_GOOGLE_PAY_TEST` s’ils sont encore dans les secrets EAS.
 - Sentry (compte à créer par le salon, pas dans ce dépôt ; ne pas inventer d’organisation). **Loi 25 : ne pas activer `EXPO_PUBLIC_SENTRY_DSN` avant une EFVP, une entente écrite avec Sentry (DPA) et une mise à jour de la politique de confidentialité.** Sentry SaaS n’existe qu’en région États-Unis (Iowa) ou Union européenne (Francfort). Certaines métadonnées restent aux États-Unis même en région UE. Activer le DSN communique donc des renseignements personnels hors du Québec (art. 17). La politique doit nommer ce tiers, la finalité (diagnostic), le transfert hors Québec (art. 8 et 8.2) et l’identifiant d’installation du suivi de session. Tenir le registre des sous-traitants. Recommandation : région **UE**, réglage « Prevent Storing of IP Addresses », Data Scrubber, et champs sensibles additionnels `client_name`, `full_name`, `note`, `token`, `access_token`, `refresh_token`, `authorization`. Le `beforeSend` JavaScript retire courriels, téléphones, UUID, jetons et en-têtes Authorization, tronque les URL à leur chemin, ignore les miettes `console`, et remplace un message serveur sans pile par le code `erreur-serveur`. Il ne s’applique pas aux plantages natifs iOS et Android : le nettoyage de ces plantages repose sur les réglages du projet Sentry ci-dessus. Sans DSN, rien n’est envoyé. Secrets EAS éventuels, seulement après l’EFVP : `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` pour les dSYM et le mapping.
 - Mises à jour OTA : `updates.enabled` est `false`. Il n’y a pas d’`updates.url` ni de projet EAS dans le dépôt, donc aucune OTA n’est possible. `runtimeVersion.policy` est `appVersion`. Avant toute activation, **signer les mises à jour** (certificat de signature de code Expo, guide SC-13) : une OTA non signée ne doit pas servir de canal de mise à jour forcée. Ensuite seulement : `npx eas init`, `npx eas update:configure`, coller `https://u.expo.dev/<uuid>` dans `updates.url`, passer `updates.enabled` à `true`, et publier avec `npx eas update --branch production`. Le plancher, lui, est la colonne serveur `min_app_version`, pas une valeur embarquée dans le binaire.
 - Manifeste de confidentialité iOS : `ios.privacyManifests` déclare l’absence de suivi, les types collectés (courriel, nom, téléphone, identifiant utilisateur, historique d’achats, données de plantage, identifiant d’appareil pour le jeton push), UserDefaults (`CA92.1`) et l’horodatage de fichiers (`C617.1`). `ITSAppUsesNonExemptEncryption` est `false`. iOS n’a pas de clé `NSUserNotificationsUsageDescription` : elle a été retirée. La permission des notifications est demandée à l’exécution ; `UIBackgroundModes` contient `remote-notification` via `expo-notifications`. Reprendre les mêmes catégories dans les étiquettes App Store Connect.
 - Hors ligne : un bandeau s’affiche quand le réseau tombe. Un rafraîchissement qui échoue garde les données déjà à l’écran.
-- L’URL Play de suppression est `/suppression` : elle enregistre une demande et ouvre un courriel, sans réinstaller l’app. Les reçus restent six ans, anonymisés. Les notes partent après 24 mois. La politique de confidentialité nomme Supabase, Stripe et Expo, les durées, et le responsable Loi 25.
-- Si un vrai `.env` a déjà quitté le poste, régénérer la clé service Supabase, la clé Stripe et le secret du webhook.
+- L’URL Play de suppression est `/suppression` : elle enregistre une demande et ouvre un courriel, sans réinstaller l’app. Les reçus restent six ans, anonymisés. Les notes partent après 24 mois. La politique de confidentialité nomme Supabase et Expo, et Stripe seulement tant que des paiements déjà capturés peuvent encore être remboursés. Elle nomme aussi les durées et le responsable Loi 25.
+- Si un vrai `.env` a déjà quitté le poste, régénérer la clé service Supabase. Régénérer la clé Stripe et le secret du webhook seulement s’ils servent encore aux remboursements historiques.
 
 ## Avant la soumission en boutique
 
 - Photos réelles du salon (les fichiers dans `assets/photos` sont provisoires), adresse et numéros de TPS/TVQ réels, et confirmation comptable des frais taxes incluses.
 - Compte EAS, signature des mises à jour, puis seulement `updates.url` et `updates.enabled: true`. Compte Sentry et `EXPO_PUBLIC_SENTRY_DSN` seulement après l’EFVP, l’entente et la politique de confidentialité. Refaire l’essai de session après fermeture forcée sur iPhone et Android.
 - Vérifier sur un appareil la taille de texte à 200 %, VoiceOver et TalkBack : le plafond du texte est 200 % (la barre d’onglets reste plus basse pour tenir dans la barre).
-- Identifiant marchand Apple, clés Stripe live, URL du webhook.
+- Clés Stripe seulement s’il reste des remboursements historiques à terminer. Pas d’identifiant marchand Apple pour le paiement.
 - Identifiants Expo pour les notifications push, et le cron ci-dessus en production.
 - Politique de confidentialité, fiches App Store et Play Store, `eas submit`.
 - Clés d’accès (passkeys). Le profil dit encore « bientôt ». Le RP ID prévu est `lenanometre.ca` (`src/lib/passkey.ts`, phases A à C). On n’enrôle pas de passkey tant que Supabase les laisse en bêta. Le propriétaire utilise le TOTP (écran Vérification) avant les actions d’argent, d’équipe et de réglages.
@@ -228,9 +211,8 @@ Le dépôt ne déploie pas le projet hébergé. Avant la première mise en produ
 
 ## Écarts connus
 
-- Expo SDK 57, et non 54. Rien dans le projet n’est spécifique au SDK 54.
-- Le web ne charge pas `@stripe/stripe-react-native`. La feuille de paiement simulée n’existe qu’en mode local. En mode Supabase, sans PaymentSheet, l’app propose de payer sur place.
+- Expo SDK 58. Rien dans le projet n’est spécifique à un SDK plus ancien.
 - La session Supabase native est chiffrée (clé dans le trousseau, contenu dans AsyncStorage). Le web garde le stockage du navigateur. Les liens de connexion passent par PKCE et `https://lenanometre.ca/auth/callback`.
-- Le mode local est le défaut, pour que l’app tourne sans compte Supabase. Un rendez-vous d’Alex payé en ligne est ajouté dans les 24 prochaines heures afin de pouvoir montrer l’annulation tardive.
+- Le mode local est le défaut, pour que l’app tourne sans compte Supabase. Un rendez-vous d’Alex à payer au salon est ajouté dans les 24 prochaines heures afin de pouvoir montrer l’annulation tardive, sans prélèvement.
 - Les pauses ne sont pas retirées de la capacité, comme le brief le demande.
 - Le fichier `.ics` se télécharge sur le web seulement.
