@@ -9,7 +9,7 @@ export function CarteFidelite({ loyalty }: { loyalty: LoyaltyView }) {
   const remaining = cutsUntilReward(loyalty.stamps);
   const message =
     loyalty.rewardsAvailable > 0
-      ? 'Une coupe offerte t’attend. Tu pourras l’utiliser au paiement.'
+      ? 'Une coupe offerte t’attend. Tu pourras l’utiliser au récapitulatif.'
       : `Encore ${remaining} coupe${remaining > 1 ? 's' : ''} avant une coupe offerte.`;
   return (
     <View

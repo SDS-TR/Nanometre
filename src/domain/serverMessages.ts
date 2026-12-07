@@ -123,6 +123,8 @@ export const KNOWN_MESSAGES: readonly string[] = [
   'Annule le paiement en cours avant d’appliquer un code.',
   'Aucun frais à rembourser.',
   'Stripe n’a pas renvoyé de PaymentIntent.',
+  'Le paiement en ligne n’est plus offert. Paie au salon.',
+  'Mode de paiement inconnu.',
   'Réponse vide du serveur.',
   'Code invalide.',
   'Ce code n’est pas reconnu.',

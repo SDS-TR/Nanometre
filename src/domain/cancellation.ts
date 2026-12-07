@@ -29,7 +29,7 @@ export type CancelQuote = {
   allowed: boolean;
   reason?: 'deja_passe' | 'deja_annule';
   within24h: boolean;
-  /** Frais retenus seulement si le rendez-vous en ligne est déjà payé. */
+  /** Toujours faux : aucun frais n’est retenu sur une carte. */
   feeApplies: boolean;
   feeCents: number;
   /** Montant dû à la prochaine visite, si la politique du salon le prévoit. Rien n'est prélevé maintenant. */
@@ -119,39 +119,20 @@ export function quoteCancellation(input: {
 
   const within24h = input.startsAt.getTime() - input.now.getTime() < CANCEL_FREE_HOURS * 60 * 60 * 1000;
   const paidOnline = input.paymentMethod === 'en_ligne' && input.paymentStatus === 'paye';
-
-  const owing =
-    within24h &&
-    !paidOnline &&
-    input.paymentMethod === 'sur_place' &&
-    input.onsiteLatePolicy === 'a_la_prochaine';
-
-  if (!within24h || !paidOnline) {
-    const feeOwingCents = owing ? lateFeeCents(input.preTaxCents) : 0;
-    return {
-      allowed: true,
-      within24h,
-      feeApplies: false,
-      feeCents: 0,
-      feeOwingCents,
-      refundCents: !within24h && paidOnline ? input.totalCents : 0,
-      extraction: owing ? extractIncludedTaxes(feeOwingCents) : null,
-      receipt: owing
-        ? `Montant dû à la prochaine visite : ${cancellationReceipt(extractIncludedTaxes(feeOwingCents), gstNumber, qstNumber, placeholder)}`
-        : null,
-    };
-  }
-
-  const feeCents = lateFeeCents(input.preTaxCents);
-  const extraction = extractIncludedTaxes(feeCents);
+  // Annulation tardive : aucun prélèvement. Le salon peut noter un montant dû à la
+  // prochaine visite, seulement si rien n’a déjà été encaissé en ligne.
+  const owing = within24h && !paidOnline && input.onsiteLatePolicy === 'a_la_prochaine';
+  const feeOwingCents = owing ? lateFeeCents(input.preTaxCents) : 0;
   return {
     allowed: true,
-    within24h: true,
-    feeApplies: true,
-    feeCents,
-    feeOwingCents: 0,
-    refundCents: input.totalCents - feeCents,
-    extraction,
-    receipt: cancellationReceipt(extraction, gstNumber, qstNumber, placeholder),
+    within24h,
+    feeApplies: false,
+    feeCents: 0,
+    feeOwingCents,
+    refundCents: !within24h && paidOnline ? input.totalCents : 0,
+    extraction: owing ? extractIncludedTaxes(feeOwingCents) : null,
+    receipt: owing
+      ? `Montant dû à la prochaine visite : ${cancellationReceipt(extractIncludedTaxes(feeOwingCents), gstNumber, qstNumber, placeholder)}`
+      : null,
   };
 }

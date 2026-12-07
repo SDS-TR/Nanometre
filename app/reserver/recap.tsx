@@ -9,7 +9,7 @@ import { RecapReservation } from '../../src/components/RecapReservation';
 import { Screen } from '../../src/components/Screen';
 import { StateMessage } from '../../src/components/StateView';
 import { Text } from '../../src/components/Text';
-import { computeLineTaxes, friendlyError } from '../../src/domain';
+import { BOOKING_STEP_TOTAL, ON_SITE_PAYMENT_LABEL, computeLineTaxes, confirmBookingLabel, friendlyError } from '../../src/domain';
 import { useAsync } from '../../src/hooks/useAsync';
 import { useAppState } from '../../src/providers/AppState';
 import { useDraft } from '../../src/providers/BookingDraft';
@@ -18,8 +18,10 @@ import { useTheme } from '../../src/theme';
 export default function RecapScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { repo } = useAppState();
-  const { draft, update } = useDraft();
+  const { user, repo } = useAppState();
+  const { draft, update, reset } = useDraft();
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [code, setCode] = useState(draft.promoCode ?? '');
   const [promoError, setPromoError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -55,10 +57,40 @@ export default function RecapScreen() {
     };
   }, [servicePrice, draft.date, draft.promoCode, draft.redeem, repo, update]);
   const taxes = computeLineTaxes(draft.redeem ? 0 : Math.max(0, (service?.priceCents ?? 0) - discount));
+  const loyalty = useAsync((repository) => (user ? repository.getLoyalty() : Promise.resolve(null)), [user?.id]);
   const policyNote =
     salon?.onsiteLatePolicy === 'a_la_prochaine'
-      ? 'Annulation gratuite jusqu’à 24 h avant. Moins de 24 h et payé en ligne : 50 % du prix avant taxes, taxes incluses, est retenu. Sur place, le même montant est dû à la prochaine visite.'
+      ? 'Annulation gratuite jusqu’à 24 h avant. Moins de 24 h : aucun prélèvement. 50 % du prix avant taxes, taxes incluses, est dû à la prochaine visite.'
       : undefined;
+
+  async function confirm() {
+    if (!user) {
+      router.push('/connexion?next=/reserver/recap');
+      return;
+    }
+    if (!service || !barberId || !draft.date || draft.startMinute == null) {
+      return;
+    }
+    setConfirming(true);
+    setConfirmError(null);
+    try {
+      const created = await repo.createBooking({
+        serviceId: service.id,
+        barberId,
+        date: draft.date,
+        startMinute: draft.startMinute,
+        paymentMethod: 'sur_place',
+        redeemReward: draft.redeem,
+        promoCode: draft.redeem ? null : draft.promoCode,
+      });
+      reset();
+      router.replace({ pathname: '/reserver/confirmation', params: { bookingId: created.id } });
+    } catch (reason) {
+      setConfirmError(friendlyError(reason, 'Réservation impossible.'));
+    } finally {
+      setConfirming(false);
+    }
+  }
 
   async function applyCode() {
     if (!service || !draft.date || draft.redeem) {
@@ -80,12 +112,19 @@ export default function RecapScreen() {
   return (
     <Screen
       footer={
-        <Button label="Continuer vers le paiement" size="lg" fullWidth disabled={!ready} onPress={() => router.push('/reserver/paiement')} />
+        <Button
+          label={confirmBookingLabel(taxes.totalCents)}
+          size="lg"
+          fullWidth
+          disabled={!ready || checking}
+          loading={confirming}
+          onPress={() => void confirm()}
+        />
       }
     >
       <Header back title="Récapitulatif" />
       <View style={{ padding: theme.space[4], gap: theme.space[4] }}>
-        <ProgressSteps step={4} total={5} />
+        <ProgressSteps step={4} total={BOOKING_STEP_TOTAL} />
         {!ready ? (
           <StateMessage title="Il manque un choix" body="Reviens compléter la prestation, le coiffeur et l’heure." actionLabel="Recommencer" onAction={() => router.replace('/reserver/prestation')} />
         ) : (
@@ -95,7 +134,7 @@ export default function RecapScreen() {
             date={draft.date ?? ''}
             startMinute={draft.startMinute ?? 0}
             endMinute={draft.endMinute ?? 0}
-            paymentLabel="Choisi à l’étape suivante"
+            paymentLabel={ON_SITE_PAYMENT_LABEL}
             subtotalCents={taxes.subtotalCents}
             gstCents={taxes.gstCents}
             qstCents={taxes.qstCents}
@@ -115,6 +154,18 @@ export default function RecapScreen() {
               </Text>
             ) : null}
           </View>
+        ) : null}
+        {ready && loyalty.data && loyalty.data.rewardsAvailable > 0 ? (
+          <Button
+            label={draft.redeem ? 'Coupe offerte sélectionnée' : 'Utiliser ma coupe offerte'}
+            variant={draft.redeem ? 'primary' : 'secondary'}
+            onPress={() => update({ redeem: !draft.redeem, promoCode: null, discountCents: 0 })}
+          />
+        ) : null}
+        {confirmError ? (
+          <Text variant="body-sm" color={theme.color.error.default}>
+            {confirmError}
+          </Text>
         ) : null}
       </View>
     </Screen>

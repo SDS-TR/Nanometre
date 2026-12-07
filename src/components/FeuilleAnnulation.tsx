@@ -38,10 +38,12 @@ export function FeuilleAnnulation({ visible, quote, onClose, onConfirm, loading,
             {withFee
               ? `Moins de 24 h : des frais de ${formatCad(quote.feeCents)} (taxes incluses) sont retenus. Le reste, ${formatCad(quote.refundCents)}, est remboursé.`
               : owing
-                ? `Moins de 24 h, payé sur place. Aucun prélèvement maintenant. ${formatCad(quote.feeOwingCents)} seront dus à ta prochaine visite.`
-                : quote.within24h
-                  ? 'Moins de 24 h, mais ce rendez-vous est payé sur place. Le salon ne retient aucun frais.'
-                  : 'Tu es à plus de 24 h du rendez-vous. Aucun frais ne s’applique.'}
+                ? `Moins de 24 h. Aucun prélèvement maintenant. ${formatCad(quote.feeOwingCents)} seront dus à ta prochaine visite.`
+                : quote.refundCents > 0
+                  ? `Tu es à plus de 24 h. Aucun frais. ${formatCad(quote.refundCents)} déjà payés en ligne seront remboursés.`
+                  : quote.within24h
+                    ? 'Moins de 24 h. Aucun prélèvement : le salon ne retient pas de frais.'
+                    : 'Tu es à plus de 24 h du rendez-vous. Aucun frais ne s’applique.'}
           </Text>
           {owing && quote.receipt ? (
             <Text variant="caption" color={theme.color.text.muted}>
