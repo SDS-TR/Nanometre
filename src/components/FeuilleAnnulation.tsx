@@ -1,4 +1,4 @@
-import { formatCad, cancellationReceipt } from '../domain';
+import { formatCad, cancellationReceipt, salonRefundMessage } from '../domain';
 import type { CancelQuote } from '../domain';
 import { useTheme } from '../theme';
 import { BottomSheet } from './BottomSheet';
@@ -40,7 +40,7 @@ export function FeuilleAnnulation({ visible, quote, onClose, onConfirm, loading,
               : owing
                 ? `Moins de 24 h. Aucun prélèvement maintenant. ${formatCad(quote.feeOwingCents)} seront dus à ta prochaine visite.`
                 : quote.refundCents > 0
-                  ? `Tu es à plus de 24 h. Aucun frais. ${formatCad(quote.refundCents)} déjà payés en ligne seront remboursés.`
+                  ? salonRefundMessage(quote.refundCents)
                   : quote.within24h
                     ? 'Moins de 24 h. Aucun prélèvement : le salon ne retient pas de frais.'
                     : 'Tu es à plus de 24 h du rendez-vous. Aucun frais ne s’applique.'}

@@ -38,7 +38,7 @@ export default function SuppressionScreen() {
       <View style={{ padding: theme.space[4], gap: theme.space[4] }}>
         <Text variant="heading-lg">Fermer ton compte</Text>
         <Text variant="body-md" color={theme.color.text.secondary}>
-          Tu peux demander la suppression depuis cette page, sans réinstaller l’application. Indique le courriel du compte. Les reçus exigés par la loi fiscale restent six ans, sans ton nom. Les notes du salon sont retirées après 24 mois.
+          Tu peux demander la suppression depuis cette page, sans réinstaller l’application. Indique le courriel du compte. Les reçus exigés par la loi fiscale restent six ans, sans ton nom. Les notes du salon sont retirées après 24 mois. Un rendez-vous à venir déjà payé en ligne se rembourse au salon.
         </Text>
         <Input label="Courriel du compte" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" error={error ?? undefined} />
         <Button label="Demander la suppression" onPress={() => void submit()} />

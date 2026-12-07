@@ -58,12 +58,12 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     await pool.end();
   });
 
-  it('refuse confirm_online_payment et les fonctions d’admin à anon', async () => {
-    await expect(
-      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
-        client.query(`select public.confirm_online_payment($1::uuid, 'pi_x', 1, 'cad')`, [clientId]),
-      ),
-    ).rejects.toThrow(/permission denied/i);
+  it('retire la confirmation de paiement en ligne et ferme les fonctions d’admin à anon', async () => {
+    const gone = await pool.query(
+      `select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname = 'confirm_online_payment'`,
+    );
+    expect(gone.rows[0].n).toBe(0);
     for (const name of ['admin_cancel(uuid)', 'admin_dashboard(date, text)', 'admin_team()', 'apply_promo(uuid, text)', 'set_push_token(text)', 'enqueue_booking_notifications(uuid, text, text, text)']) {
       const allowed = await pool.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [`public.${name}`]);
       expect(allowed.rows[0].ok).toBe(false);
@@ -111,7 +111,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
   it('refuse l’annulation d’un rendez-vous payé sans aal2 et ne prélève pas la carte', async () => {
     const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
     await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
-    await insertBooking(pool, { id: bookingId, clientId, method: 'en_ligne', status: 'confirme', pay: 'paye', intent: 'pi_paid', total: 6324, price: 5500, offsetHours: 3 });
+    await insertBooking(pool, { id: bookingId, clientId, method: 'en_ligne', status: 'confirme', pay: 'paye', total: 6324, price: 5500, offsetHours: 3 });
     await expect(
       withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) =>
         client.query(`select public.admin_cancel($1::uuid)`, [bookingId]),
@@ -120,8 +120,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
       client.query(`select public.admin_cancel($1::uuid)`, [bookingId]),
     );
-    const job = await pool.query(`select count(*)::int as n from public.refund_jobs where booking_id = $1`, [bookingId]);
-    expect(job.rows[0].n).toBe(0);
     const row = await pool.query<{ status: string; pay: string; fee: number; owing: number }>(
       `select b.status::text as status, p.status::text as pay, p.fee_cents as fee, b.fee_owing_cents as owing
        from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
@@ -168,13 +166,13 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
   it('retient les frais d’une annulation tardive sur place', async () => {
     const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
     await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
-    await insertBooking(pool, { id: bookingId, clientId, method: 'sur_place', status: 'confirme', pay: 'a_encaisser', intent: null, total: 4024, price: 3500, offsetHours: 5 });
+    await insertBooking(pool, { id: bookingId, clientId, method: 'sur_place', status: 'confirme', pay: 'a_encaisser', total: 4024, price: 3500, offsetHours: 5 });
     await withRole(pool, 'authenticated', { sub: clientId }, (client) => client.query(`select public.cancel_booking($1::uuid)`, [bookingId]));
     const row = await pool.query(`select fee_owing_cents from public.bookings where id = $1`, [bookingId]);
     expect(row.rows[0].fee_owing_cents).toBe(1750);
   });
 
-  it('vérifie le propriétaire avant d’abandonner un paiement', async () => {
+  it('ne laisse abandonner un paiement en attente qu’à son client', async () => {
     const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
     await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
     await insertBooking(pool, {
@@ -183,27 +181,47 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       method: 'en_ligne',
       status: 'en_attente_paiement',
       pay: 'en_attente',
-      intent: 'pi_pending',
       total: 4024,
       price: 3500,
       offsetHours: 7,
     });
-    await expect(
-      withRole(pool, 'service_role', {}, (client) =>
-        client.query(`select public.service_begin_abandon($1::uuid, $2::uuid)`, [bookingId, ownerId]),
-      ),
-    ).rejects.toThrow(/introuvable/);
-    const own = await withRole(pool, 'service_role', {}, (client) =>
-      client.query(`select public.service_begin_abandon($1::uuid, $2::uuid) as intent`, [bookingId, clientId]),
+    await withRole(pool, 'authenticated', { sub: ownerId }, (client) =>
+      client.query(`select public.abandon_checkout($1::uuid)`, [bookingId]),
     );
-    expect(own.rows[0].intent).toBe('pi_pending');
-    await pool.query(`update public.bookings set status = 'confirme' where id = $1`, [bookingId]);
-    await pool.query(`update public.payments set status = 'paye' where booking_id = $1`, [bookingId]);
-    await expect(
-      withRole(pool, 'service_role', {}, (client) =>
-        client.query(`select public.service_begin_abandon($1::uuid, $2::uuid)`, [bookingId, clientId]),
-      ),
-    ).rejects.toThrow(/introuvable/);
+    const kept = await pool.query<{ status: string }>(`select status::text as status from public.bookings where id = $1`, [bookingId]);
+    expect(kept.rows[0].status).toBe('en_attente_paiement');
+    await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+      client.query(`select public.abandon_checkout($1::uuid)`, [bookingId]),
+    );
+    const gone = await pool.query<{ n: number }>(`select count(*)::int as n from public.bookings where id = $1`, [bookingId]);
+    expect(gone.rows[0].n).toBe(0);
+  });
+
+  it('laisse un ancien paiement en ligne à régler au salon', async () => {
+    const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8';
+    await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
+    await insertBooking(pool, {
+      id: bookingId,
+      clientId,
+      method: 'en_ligne',
+      status: 'confirme',
+      pay: 'paye',
+      total: 6324,
+      price: 5500,
+      offsetHours: 30,
+    });
+    await withRole(pool, 'authenticated', { sub: clientId }, (client) => client.query(`select public.cancel_booking($1::uuid)`, [bookingId]));
+    const row = await pool.query<{ status: string; pay: string; refunded: number }>(
+      `select b.status::text as status, p.status::text as pay, p.refunded_cents as refunded
+       from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
+      [bookingId],
+    );
+    expect(row.rows[0]).toEqual({ status: 'annule', pay: 'paye', refunded: 0 });
+    const audit = await pool.query<{ detail: { salonRefundCents: number } }>(
+      `select detail from public.audit_log where entity_id = $1 and action = 'cancellation' order by created_at desc limit 1`,
+      [bookingId],
+    );
+    expect(audit.rows[0].detail.salonRefundCents).toBe(6324);
   });
 
   it('laisse postgres purger les notes et n’annonce pas un panier expiré', async () => {
@@ -216,7 +234,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       method: 'en_ligne',
       status: 'en_attente_paiement',
       pay: 'en_attente',
-      intent: null,
       total: 4024,
       price: 3500,
       createdAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
@@ -254,88 +271,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     expect(notices.rows[0].n).toBe(20);
   });
 
-  it('pose un bail sur la file de remboursement et rejoue un panier expiré', async () => {
-    await pool.query(`delete from public.refund_jobs`);
-    await pool.query(`delete from public.stripe_intent_jobs`);
-    const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5';
-    await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
-    await insertBooking(pool, {
-      id: bookingId,
-      clientId,
-      method: 'en_ligne',
-      status: 'confirme',
-      pay: 'remboursement_en_cours',
-      intent: 'pi_lease',
-      total: 6324,
-      price: 5500,
-      offsetHours: 11,
-    });
-    await pool.query(
-      `insert into public.refund_jobs (booking_id, amount_cents, idempotency_key, kind)
-       values ($1::uuid, 3574, $2, 'cancel')`,
-      [bookingId, `refund-${bookingId}-cancel`],
-    );
-    const first = await withRole(pool, 'service_role', {}, (client) => client.query(`select public.claim_refund_jobs() as jobs`));
-    const second = await withRole(pool, 'service_role', {}, (client) => client.query(`select public.claim_refund_jobs() as jobs`));
-    expect(first.rows[0].jobs).toHaveLength(1);
-    expect(first.rows[0].jobs[0].amount).toBe(3574);
-    expect(second.rows[0].jobs).toHaveLength(0);
-
-    const staleId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6';
-    await pool.query(`delete from public.bookings where id = $1`, [staleId]);
-    await insertBooking(pool, {
-      id: staleId,
-      clientId,
-      method: 'en_ligne',
-      status: 'en_attente_paiement',
-      pay: 'en_attente',
-      intent: 'pi_expire',
-      total: 4024,
-      price: 3500,
-      createdAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
-      offsetHours: 13,
-    });
-    await withRole(pool, 'service_role', {}, (client) => client.query(`select public.expire_stale_checkouts()`));
-    const queued = await pool.query(`select status from public.stripe_intent_jobs where booking_id = $1`, [staleId]);
-    expect(queued.rows[0].status).toBe('en_attente');
-    const claimed = await withRole(pool, 'service_role', {}, (client) => client.query(`select public.claim_intent_jobs() as jobs`));
-    const again = await withRole(pool, 'service_role', {}, (client) => client.query(`select public.claim_intent_jobs() as jobs`));
-    expect(claimed.rows[0].jobs).toHaveLength(1);
-    expect(again.rows[0].jobs).toHaveLength(0);
-    await withRole(pool, 'service_role', {}, (client) =>
-      client.query(`select public.mark_intent_job($1::uuid, 'pi_expire', false, 'stripe down')`, [staleId]),
-    );
-    const replay = await withRole(pool, 'service_role', {}, (client) => client.query(`select public.claim_intent_jobs() as jobs`));
-    expect(replay.rows[0].jobs).toHaveLength(1);
-  });
-
-  it('signale un remboursement en échec et exige aal2 pour le tableau de bord', async () => {
-    const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7';
-    await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
-    await insertBooking(pool, {
-      id: bookingId,
-      clientId,
-      method: 'en_ligne',
-      status: 'annule',
-      pay: 'remboursement_en_cours',
-      intent: 'pi_alert',
-      total: 6324,
-      price: 5500,
-      offsetHours: 15,
-    });
-    await pool.query(
-      `insert into public.refund_jobs (booking_id, amount_cents, idempotency_key, kind, status, attempts, last_error)
-       values ($1::uuid, 1000, $2, 'cancel', 'echec', 8, 'bloqué')`,
-      [bookingId, `refund-${bookingId}-cancel`],
-    );
-    await pool.query(`select public.alert_stale_refunds()`);
-    const audit = await pool.query(`select count(*)::int as n from public.audit_log where action = 'remboursement_echec'`);
-    const push = await pool.query(
-      `select count(*)::int as n from public.notification_jobs where kind = 'remboursement_bloque' and user_id = $1`,
-      [ownerId],
-    );
-    expect(audit.rows[0].n).toBeGreaterThan(0);
-    expect(push.rows[0].n).toBe(1);
+  it('exige aal2 pour le tableau de bord', async () => {
     await expect(
       withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) =>
         client.query(`select public.admin_dashboard(current_date, 'jour')`),
@@ -377,22 +313,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     expect(salon.rows[0].data[0].taxNumbersPlaceholder).toBe(true);
   });
 
-  it('répond en_cours pendant le bail et traite seulement après succès', async () => {
-    const first = await withRole(pool, 'service_role', {}, (client) =>
-      client.query(`select public.claim_stripe_event('evt_busy') as claim`),
-    );
-    const second = await withRole(pool, 'service_role', {}, (client) =>
-      client.query(`select public.claim_stripe_event('evt_busy') as claim`),
-    );
-    expect(first.rows[0].claim).toBe('acquis');
-    expect(second.rows[0].claim).toBe('en_cours');
-    await withRole(pool, 'service_role', {}, (client) => client.query(`select public.finish_stripe_event('evt_busy', true)`));
-    const third = await withRole(pool, 'service_role', {}, (client) =>
-      client.query(`select public.claim_stripe_event('evt_busy') as claim`),
-    );
-    expect(third.rows[0].claim).toBe('traite');
-  });
-
   it('admin_move refuse un jour fermé et une heure hors grille sans rien écrire', async () => {
     const id = '55555555-5555-4555-8555-555555555555';
     await pool.query(`insert into public.barber_services (barber_id, service_id) values ($1, $2) on conflict do nothing`, [barberId, serviceId]);
@@ -410,7 +330,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       method: 'sur_place',
       status: 'confirme',
       pay: 'a_encaisser',
-      intent: null,
       total: 4024,
       price: 3500,
       offsetHours: 72,
@@ -470,8 +389,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
   it('confirme au salon même si l’appel demande le paiement en ligne, et refuse congé ou coiffeur inactif', async () => {
     await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
     await pool.query(`delete from public.promo_attempts where user_id = $1`, [clientId]);
-    await pool.query(`delete from public.refund_jobs where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
-    await pool.query(`delete from public.stripe_intent_jobs where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
     await pool.query(`delete from public.promo_redemptions where client_id = $1`, [clientId]);
     await pool.query(`delete from public.payments where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
     await pool.query(`delete from public.bookings where client_id = $1`, [clientId]);
@@ -540,8 +457,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     expect(promoUse.rows[0].usage_count).toBe(1);
     expect(promoUse.rows[0].discount_cents).toBe(525);
 
-    await pool.query(`delete from public.refund_jobs where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
-    await pool.query(`delete from public.stripe_intent_jobs where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
     await pool.query(`delete from public.promo_redemptions where client_id = $1`, [clientId]);
     await pool.query(`delete from public.payments where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
     await pool.query(`delete from public.bookings where client_id = $1`, [clientId]);
@@ -584,8 +499,6 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       ),
     ).rejects.toThrow(/Réglage invalide/);
 
-    await pool.query(`delete from public.refund_jobs where booking_id in (select id from public.bookings where starts_at > now())`);
-    await pool.query(`delete from public.stripe_intent_jobs where booking_id in (select id from public.bookings where starts_at > now())`);
     await pool.query(`delete from public.promo_redemptions where booking_id in (select id from public.bookings where starts_at > now())`);
     await pool.query(`delete from public.payments where booking_id in (select id from public.bookings where starts_at > now())`);
     await pool.query(`delete from public.bookings where starts_at > now()`);
@@ -1546,7 +1459,6 @@ async function insertBooking(
     method: 'en_ligne' | 'sur_place';
     status: string;
     pay: string;
-    intent: string | null;
     total: number;
     price: number;
     createdAt?: string;
@@ -1564,9 +1476,9 @@ async function insertBooking(
     [input.id, input.clientId, barberId, serviceId, input.price, input.total, input.method, input.status, input.createdAt ?? null, input.offsetHours],
   );
   await pool.query(
-    `insert into public.payments (booking_id, method, status, amount_cents, stripe_payment_intent_id)
-     values ($1, $2::public.payment_method, $3::public.payment_status, $4, $5)`,
-    [input.id, input.method, input.pay, input.total, input.intent],
+    `insert into public.payments (booking_id, method, status, amount_cents)
+     values ($1, $2::public.payment_method, $3::public.payment_status, $4)`,
+    [input.id, input.method, input.pay, input.total],
   );
 }
 

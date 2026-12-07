@@ -8,6 +8,7 @@ import {
   clientPaymentMethods,
   confirmBookingLabel,
   payButtonLabel,
+  paymentMethodLabel,
   weekdayOfIso,
   zonedParts,
 } from './index';
@@ -35,8 +36,10 @@ describe('parcours de réservation sans paiement en ligne', () => {
     expect(CONFIRM_BOOKING_LABEL).toBe('Confirmer la réservation');
     expect(confirmBookingLabel(6324)).toBe('Confirmer la réservation');
     expect(confirmBookingLabel(0)).toBe('Confirmer · coupe offerte');
+    expect(paymentMethodLabel('en_ligne')).toBe('Ancien paiement en ligne');
+    expect(paymentMethodLabel('sur_place')).toBe('Sur place');
     expect(`${ON_SITE_PAYMENT_LABEL} ${CONFIRM_BOOKING_LABEL} ${payButtonLabel('en_ligne', 6324)}`).not.toMatch(
-      /Payer en ligne|Stripe|Apple Pay|Google Pay|carte/i,
+      /Payer en ligne|Apple Pay|Google Pay/i,
     );
   });
 

@@ -131,6 +131,10 @@ export function readableAudit(action: string, detail: string): string {
   return cleaned ? `${label} · ${cleaned}` : label;
 }
 
+export function paymentMethodLabel(method: 'en_ligne' | 'sur_place'): string {
+  return method === 'en_ligne' ? 'Ancien paiement en ligne' : 'Sur place';
+}
+
 export function payButtonLabel(_method: 'en_ligne' | 'sur_place', totalCents: number | null): string {
   if (totalCents === 0) {
     return 'Confirmer · coupe offerte';
