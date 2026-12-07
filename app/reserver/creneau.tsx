@@ -9,7 +9,7 @@ import { SelecteurDeCreneaux } from '../../src/components/SelecteurDeCreneaux';
 import { LoadingBlock, StateMessage } from '../../src/components/StateView';
 import { Text } from '../../src/components/Text';
 import type { SlotView } from '../../src/data/types';
-import { dayHoursLabel, isOpenWeekday, salonDayHours, upcomingDates, weekdayOfIso } from '../../src/domain';
+import { BOOKING_STEP_TOTAL, dayHoursLabel, isOpenWeekday, salonDayHours, upcomingDates, weekdayOfIso } from '../../src/domain';
 import { useAsync } from '../../src/hooks/useAsync';
 import { useDraft } from '../../src/providers/BookingDraft';
 import { useTheme } from '../../src/theme';
@@ -65,7 +65,7 @@ export default function CreneauScreen() {
     >
       <Header back title="Créneau" />
       <View style={{ paddingHorizontal: theme.space[4], paddingBottom: theme.space[3], gap: theme.space[3] }}>
-        <ProgressSteps step={3} total={5} />
+        <ProgressSteps step={3} total={BOOKING_STEP_TOTAL} />
         <Text variant="heading-lg">Quand ?</Text>
         <Text variant="body-sm" color={theme.color.text.secondary}>
           {date && hours ? `Ouvert ce jour-là, ${dayHoursLabel(hours.openMinute, hours.closeMinute)}. Les créneaux déjà pris ne s’affichent pas.` : ''}

@@ -10,10 +10,14 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const stripeSecret = Deno.env.get('STRIPE_SECRET_KEY');
-  if (!supabaseUrl || !serviceKey || !stripeSecret) {
+  if (!supabaseUrl || !serviceKey) {
     return new Response('Configuration incomplète', { status: 500 });
   }
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  if (!stripeSecret) {
+    await admin.rpc('alert_stale_refunds');
+    return new Response(JSON.stringify({ issued: 0, stripe: false }), { headers: { 'content-type': 'application/json' } });
+  }
   const { data, error } = await admin.rpc('claim_refund_jobs');
   if (error) {
     return new Response(error.message, { status: 500 });

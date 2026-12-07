@@ -20,7 +20,7 @@
 | Sombre | text/muted / border/default | #B8AB95 / #2C2C31 | 6.15:1 | 4.5 | Texte courant (état désactivé) | ✅ AA |
 | Sombre | text/secondary / border/default | #DCCFBB / #2C2C31 | 9.05:1 | 4.5 | Texte courant (Badge neutral) | ✅ AA |
 | Sombre | text/muted / bg/sunken | #B8AB95 / #0A0A0B | 8.76:1 | 4.5 | Texte courant (Input désactivé) | ✅ AA |
-| Sombre | text/secondary / accent/subtle | #DCCFBB / #261A12 | 11.05:1 | 4.5 | Texte courant (ChoixDePaiement sélectionné, CarteFidélité) | ✅ AA |
+| Sombre | text/secondary / accent/subtle | #DCCFBB / #261A12 | 11.05:1 | 4.5 | Texte courant (Carte de fidélité) | ✅ AA |
 | Sombre | text/secondary / bg/sunken | #DCCFBB / #0A0A0B | 12.90:1 | 4.5 | Texte courant (CarteCoiffeur / CarteCoupe appuyées) | ✅ AA |
 | Sombre | accent/default / bg/sunken | #CF9860 / #0A0A0B | 7.83:1 | 4.5 | Texte courant (prix CarteCoupe appuyée) | ✅ AA |
 | Sombre | text/on-accent / accent/default | #111113 / #CF9860 | 7.47:1 | 4.5 | Texte courant | ✅ AA |
@@ -70,7 +70,7 @@
 | Clair | text/muted / border/default | #6E6456 / #EBE2D3 | 4.52:1 | 4.5 | Texte courant (état désactivé) | ✅ AA |
 | Clair | text/secondary / border/default | #564E43 / #EBE2D3 | 6.37:1 | 4.5 | Texte courant (Badge neutral) | ✅ AA |
 | Clair | text/muted / bg/sunken | #6E6456 / #F5EFE4 | 5.07:1 | 4.5 | Texte courant (Input désactivé) | ✅ AA |
-| Clair | text/secondary / accent/subtle | #564E43 / #F6E8D8 | 6.80:1 | 4.5 | Texte courant (ChoixDePaiement sélectionné, CarteFidélité) | ✅ AA |
+| Clair | text/secondary / accent/subtle | #564E43 / #F6E8D8 | 6.80:1 | 4.5 | Texte courant (Carte de fidélité) | ✅ AA |
 | Clair | text/secondary / bg/sunken | #564E43 / #F5EFE4 | 7.15:1 | 4.5 | Texte courant (CarteCoiffeur / CarteCoupe appuyées) | ✅ AA |
 | Clair | accent/default / bg/sunken | #99602F / #F5EFE4 | 4.51:1 | 4.5 | Texte courant (prix CarteCoupe appuyée) | ✅ AA |
 | Clair | text/on-accent / accent/default | #FFFFFF / #99602F | 5.16:1 | 4.5 | Texte courant | ✅ AA |

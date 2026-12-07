@@ -7,6 +7,7 @@ import { ProgressSteps } from '../../src/components/ProgressSteps';
 import { Screen } from '../../src/components/Screen';
 import { LoadingBlock, StateMessage } from '../../src/components/StateView';
 import { Text } from '../../src/components/Text';
+import { BOOKING_STEP_TOTAL } from '../../src/domain';
 import { useAsync } from '../../src/hooks/useAsync';
 import { useDraft } from '../../src/providers/BookingDraft';
 import { useTheme } from '../../src/theme';
@@ -26,7 +27,7 @@ export default function PrestationScreen() {
     <Screen>
       <Header back title="Prestation" />
       <View style={{ paddingHorizontal: theme.space[4], paddingBottom: theme.space[3] }}>
-        <ProgressSteps step={1} total={5} />
+        <ProgressSteps step={1} total={BOOKING_STEP_TOTAL} />
       </View>
       <View style={{ padding: theme.space[4], gap: theme.space[3] }}>
         <Text variant="heading-lg">Quelle coupe ?</Text>

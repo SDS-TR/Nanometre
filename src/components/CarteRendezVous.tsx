@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { formatCad, formatLongDate, formatTimeRange, lateFeeCents, quoteCancellation, zonedDateTime } from '../domain';
+import { formatCad, formatLongDate, formatTimeRange, quoteCancellation, zonedDateTime } from '../domain';
 import { useTheme } from '../theme';
 import type { BookingView } from '../data/types';
 import { Badge } from './Badge';
@@ -8,7 +8,7 @@ import { Text } from './Text';
 
 const labels = {
   confirme: { label: 'Confirmé', tone: 'success' },
-  en_attente_paiement: { label: 'Paiement à terminer', tone: 'warning' },
+  en_attente_paiement: { label: 'À confirmer', tone: 'warning' },
   honore: { label: 'Honoré', tone: 'neutral' },
   annule: { label: 'Annulé', tone: 'neutral' },
   annule_tardif: { label: 'Annulé · frais', tone: 'warning' },
@@ -37,7 +37,6 @@ export function CarteRendezVous({
     paymentStatus: booking.paymentStatus,
     status: booking.status,
   });
-  const withinBanner = quote.allowed && quote.within24h && booking.paymentMethod === 'en_ligne' && booking.paymentStatus === 'paye';
   return (
     <View
       style={{
@@ -62,20 +61,13 @@ export function CarteRendezVous({
       <Text variant="label-md" color={theme.color.accent.default}>
         {formatCad(booking.totalCents)}
       </Text>
-      {withinBanner ? (
-        <View style={{ backgroundColor: theme.color.warning.subtle, borderRadius: theme.radius.md, padding: theme.space[3] }}>
-          <Text variant="body-sm" color={theme.color.warning.onSubtle}>
-            Annulation à moins de 24 h : frais de 50 % du prix avant taxes, soit {formatCad(lateFeeCents(booking.priceCents))} (payé en ligne).
-          </Text>
-        </View>
-      ) : null}
       {booking.feeCents > 0 ? (
         <Text variant="caption" color={theme.color.text.muted}>
           Frais d’annulation tardive {formatCad(booking.feeCents)} (TPS {formatCad(booking.feeGstCents)}, TVQ {formatCad(booking.feeQstCents)} incluses)
         </Text>
       ) : null}
       {quote.allowed && onCancel ? <Button label="Annuler" variant="secondary" onPress={onCancel} /> : null}
-      {booking.status === 'en_attente_paiement' && onPay ? <Button label="Terminer le paiement" onPress={onPay} /> : null}
+      {booking.status === 'en_attente_paiement' && onPay ? <Button label="Confirmer au salon" onPress={onPay} /> : null}
     </View>
   );
 }

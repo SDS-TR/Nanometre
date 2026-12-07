@@ -131,17 +131,11 @@ export function readableAudit(action: string, detail: string): string {
   return cleaned ? `${label} · ${cleaned}` : label;
 }
 
-export function payButtonLabel(method: 'en_ligne' | 'sur_place', totalCents: number | null): string {
-  if (totalCents == null) {
-    return 'Payer';
-  }
+export function payButtonLabel(_method: 'en_ligne' | 'sur_place', totalCents: number | null): string {
   if (totalCents === 0) {
     return 'Confirmer · coupe offerte';
   }
-  if (method === 'sur_place') {
-    return 'Confirmer la réservation';
-  }
-  return `Payer ${formatCad(totalCents)}`;
+  return 'Confirmer la réservation';
 }
 
 export function chairSpanLabel(openMinute: number, closeMinute: number): string {

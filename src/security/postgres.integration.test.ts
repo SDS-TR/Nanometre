@@ -108,7 +108,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     ).rejects.toThrow(/Vérification renforcée requise/);
   });
 
-  it('refuse l’annulation d’un rendez-vous payé sans aal2 et pose un job avec aal2', async () => {
+  it('refuse l’annulation d’un rendez-vous payé sans aal2 et ne prélève pas la carte', async () => {
     const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
     await pool.query(`delete from public.bookings where id = $1`, [bookingId]);
     await insertBooking(pool, { id: bookingId, clientId, method: 'en_ligne', status: 'confirme', pay: 'paye', intent: 'pi_paid', total: 6324, price: 5500, offsetHours: 3 });
@@ -120,9 +120,14 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
       client.query(`select public.admin_cancel($1::uuid)`, [bookingId]),
     );
-    const job = await pool.query(`select amount_cents, status from public.refund_jobs where booking_id = $1`, [bookingId]);
-    expect(job.rows[0].status).toBe('en_attente');
-    expect(Number(job.rows[0].amount_cents)).toBeGreaterThan(0);
+    const job = await pool.query(`select count(*)::int as n from public.refund_jobs where booking_id = $1`, [bookingId]);
+    expect(job.rows[0].n).toBe(0);
+    const row = await pool.query<{ status: string; pay: string; fee: number; owing: number }>(
+      `select b.status::text as status, p.status::text as pay, p.fee_cents as fee, b.fee_owing_cents as owing
+       from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
+      [bookingId],
+    );
+    expect(row.rows[0]).toEqual({ status: 'annule', pay: 'paye', fee: 0, owing: 0 });
   });
 
   it('réactive une invitation une seule fois', async () => {
@@ -462,7 +467,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     expect(Number(kept.rows[0].value)).toBe(20);
   });
 
-  it('insère une réservation sur place, en ligne et avec promo, et refuse congé ou coiffeur inactif', async () => {
+  it('confirme au salon même si l’appel demande le paiement en ligne, et refuse congé ou coiffeur inactif', async () => {
     await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
     await pool.query(`delete from public.promo_attempts where user_id = $1`, [clientId]);
     await pool.query(`delete from public.refund_jobs where booking_id in (select id from public.bookings where client_id = $1)`, [clientId]);
@@ -510,7 +515,12 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
        from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
       [online.rows[0].data.id],
     );
-    expect(onlineRow.rows[0]).toEqual({ status: 'en_attente_paiement', pay: 'en_attente' });
+    expect(onlineRow.rows[0]).toEqual({ status: 'confirme', pay: 'a_encaisser' });
+    const onlineMethod = await pool.query<{ method: string }>(
+      `select payment_method::text as method from public.bookings where id = $1`,
+      [online.rows[0].data.id],
+    );
+    expect(onlineMethod.rows[0].method).toBe('sur_place');
 
     await pool.query(
       `insert into public.promo_codes (code, discount_type, value, starts_on, ends_on, usage_limit, usage_count)

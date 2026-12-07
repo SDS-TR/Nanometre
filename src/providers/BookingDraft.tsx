@@ -23,7 +23,7 @@ type DraftContext = {
 
 const Context = createContext<DraftContext | null>(null);
 
-const initial: Draft = { paymentMethod: 'en_ligne', redeem: false };
+const initial: Draft = { paymentMethod: 'sur_place', redeem: false };
 
 export function BookingDraftProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<Draft>(initial);
