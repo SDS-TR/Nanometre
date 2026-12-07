@@ -141,7 +141,7 @@ Adresse de démonstration : 425, rue Saint-Vallier Ouest, Québec (Québec) G1K 
 
 Les photos dans `assets/photos` restent provisoires. L’accueil ne le dit plus : les remplacer par les photos du salon avant la soumission.
 
-Le jeu `admin_data.json` décrit la journée du 3 octobre 2026, le 6 octobre (Julien), l’historique d’Alex et des clients fréquents, et les annulations tardives du 29 septembre. Le fichier source annonce 4 943 rendez-vous au total ; le seed ne reprend que les lignes concrètes, pour que les montants restent ceux du fichier.
+Le jeu `admin_data.json` décrit la journée du 3 octobre 2026, le 6 octobre (Julien), l’historique d’Alex et des clients fréquents, et les annulations tardives du 29 septembre. Le fichier source annonce 4 943 rendez-vous au total ; le seed ne reprend que les lignes concrètes, pour que les montants restent ceux du fichier. Les rendez-vous confirmés à partir du 6 octobre sont payables au salon (« À payer au salon »). Les visites déjà honorées ou annulées tardivement peuvent rester un ancien paiement en ligne, visible dans Paiements.
 
 ## Espace équipe
 
