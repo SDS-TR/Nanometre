@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { extractIncludedTaxes, lateFeeCents, quoteCancellation } from './cancellation';
+import { extractIncludedTaxes, lateFeeCents, quoteCancellation, salonRefundMessage } from './cancellation';
+import { formatCad } from './format';
 import { computeLineTaxes } from './taxes';
 
 const examples: [number, number, number, number][] = [
@@ -66,6 +67,10 @@ describe('frais d’annulation tardive', () => {
     expect(quote.within24h).toBe(false);
     expect(quote.feeCents).toBe(0);
     expect(quote.refundCents).toBe(6324);
+    expect(salonRefundMessage(quote.refundCents)).toBe(
+      `Tu es à plus de 24 h. Aucun frais. ${formatCad(6324)} déjà payés en ligne : le remboursement se règle au salon.`,
+    );
+    expect(salonRefundMessage(0)).toBeNull();
   });
 
   it('ne retient rien si le rendez-vous sur place n’a pas été encaissé', () => {

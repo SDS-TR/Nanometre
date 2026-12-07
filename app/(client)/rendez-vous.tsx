@@ -65,7 +65,10 @@ export default function RendezVousScreen() {
     setBusy(true);
     try {
       await repo.cancelBooking(target.id);
-      toast({ message: 'Rendez-vous annulé', tone: 'success' });
+      toast({
+        message: quote && quote.refundCents > 0 ? 'Rendez-vous annulé. Le remboursement se règle au salon.' : 'Rendez-vous annulé',
+        tone: 'success',
+      });
       setTarget(null);
     } catch (reason) {
       toast({ message: friendlyError(reason, 'Annulation impossible'), tone: 'error' });

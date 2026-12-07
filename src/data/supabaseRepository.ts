@@ -311,17 +311,11 @@ export function createSupabaseRepository(
       return this.getBooking(bookingId);
     },
     async abandonCheckout(bookingId) {
-      const { data, error } = await supabase.functions.invoke('abandon-checkout', { body: { bookingId } });
-      if (error || (data && typeof data === 'object' && 'error' in data && data.error)) {
-        throw new Error(await inviteFailure(error, data));
-      }
+      const { error } = await supabase.rpc('abandon_checkout', { p_booking: bookingId });
+      fail(error);
     },
     async cancelBooking(bookingId) {
       await rows(supabase.rpc('cancel_booking', { p_booking: bookingId }));
-      const { data, error } = await supabase.functions.invoke('process-refund', { body: { bookingId, kind: 'cancel' } });
-      if (error || (data && typeof data === 'object' && 'error' in data && data.error)) {
-        throw new Error(await inviteFailure(error, data));
-      }
       return this.getBooking(bookingId);
     },
     async getLoyalty() {
@@ -381,19 +375,11 @@ export function createSupabaseRepository(
     async cancelClientBooking(bookingId) {
       const { error } = await supabase.rpc('admin_cancel', { p_booking: bookingId });
       fail(error);
-      const refunded = await supabase.functions.invoke('process-refund', { body: { bookingId, kind: 'cancel' } });
-      if (refunded.error || (refunded.data && typeof refunded.data === 'object' && 'error' in refunded.data && refunded.data.error)) {
-        throw new Error(await inviteFailure(refunded.error, refunded.data));
-      }
     },
     listPayments: (input) => rows(supabase.rpc('admin_payments', { p_from: input.from, p_to: input.to })),
     async refundFee(bookingId) {
       const { error } = await supabase.rpc('admin_refund_fee', { p_booking: bookingId });
       fail(error);
-      const refunded = await supabase.functions.invoke('process-refund', { body: { bookingId, kind: 'fee' } });
-      if (refunded.error || (refunded.data && typeof refunded.data === 'object' && 'error' in refunded.data && refunded.data.error)) {
-        throw new Error(await inviteFailure(refunded.error, refunded.data));
-      }
     },
     listClients: () => rows(supabase.rpc('admin_clients')),
     async saveClientNote(clientId, note) {
