@@ -54,6 +54,7 @@ export default function RendezVousScreen() {
         gstNumber: query.data?.salon.gstNumber,
         qstNumber: query.data?.salon.qstNumber,
         taxNumbersPlaceholder: query.data?.salon.taxNumbersPlaceholder ?? true,
+        onsiteLatePolicy: query.data?.salon.onsiteLatePolicy,
       })
     : null;
 
@@ -111,7 +112,21 @@ export default function RendezVousScreen() {
                 key={booking.id}
                 booking={booking}
                 onCancel={tab === 'avenir' ? () => setTarget(booking) : undefined}
-                onPay={() => router.push({ pathname: '/reserver/paiement', params: { bookingId: booking.id } })}
+                onPay={
+                  booking.status === 'en_attente_paiement'
+                    ? () => {
+                        void repo
+                          .confirmOnSite(booking.id)
+                          .then(() => {
+                            toast({ message: 'C’est confirmé. Tu paies au salon.', tone: 'success' });
+                            query.reload();
+                          })
+                          .catch((reason: unknown) => {
+                            toast({ message: friendlyError(reason, 'Confirmation impossible'), tone: 'error' });
+                          });
+                      }
+                    : undefined
+                }
               />
             ))}
           </>

@@ -9,7 +9,7 @@ import { Text } from './Text';
 const statusLabel: Record<string, string> = {
   confirme: 'Confirmé',
   honore: 'Honoré',
-  en_attente_paiement: 'En attente',
+  en_attente_paiement: 'À confirmer',
 };
 
 export function BlocRendezVous({ entry, children }: { entry: AgendaEntry; children?: ReactNode }) {

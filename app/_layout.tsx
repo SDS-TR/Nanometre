@@ -20,7 +20,6 @@ import { GardeVersion } from '../src/components/GardeVersion';
 import { ToastProvider } from '../src/components/Toast';
 import { SCREEN_MS } from '../src/motion';
 import { AppStateProvider } from '../src/providers/AppState';
-import { AppStripe } from '../src/providers/AppStripe';
 import { BookingDraftProvider } from '../src/providers/BookingDraft';
 import { useTheme } from '../src/theme';
 
@@ -57,17 +56,15 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <AppStripe>
-          <AppStateProvider>
-            <BookingDraftProvider>
-              <ToastProvider>
-                <BandeauHorsLigne />
-                <GardeVersion />
-                <RootStack />
-              </ToastProvider>
-            </BookingDraftProvider>
-          </AppStateProvider>
-        </AppStripe>
+        <AppStateProvider>
+          <BookingDraftProvider>
+            <ToastProvider>
+              <BandeauHorsLigne />
+              <GardeVersion />
+              <RootStack />
+            </ToastProvider>
+          </BookingDraftProvider>
+        </AppStateProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

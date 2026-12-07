@@ -31,7 +31,7 @@ describe('frais d’annulation tardive', () => {
     }
   });
 
-  it('rembourse le solde d’une coupe + barbe payée en ligne', () => {
+  it('ne prélève rien sur une annulation tardive déjà payée en ligne', () => {
     const taxes = computeLineTaxes(5500);
     const startsAt = new Date('2026-10-06T18:30:00.000Z');
     const quote = quoteCancellation({
@@ -42,14 +42,14 @@ describe('frais d’annulation tardive', () => {
       paymentMethod: 'en_ligne',
       paymentStatus: 'paye',
       status: 'confirme',
+      onsiteLatePolicy: 'a_la_prochaine',
     });
-    expect(quote.feeApplies).toBe(true);
-    expect(quote.feeCents).toBe(2750);
-    expect(quote.refundCents).toBe(3574);
-    expect(quote.extraction).toMatchObject({ gstCents: 131, qstCents: 249, netCents: 2370 });
-    expect(quote.receipt).toContain('27,50');
-    expect(quote.receipt).toContain('1,31');
-    expect(quote.receipt).toContain('2,49');
+    expect(quote.feeApplies).toBe(false);
+    expect(quote.feeCents).toBe(0);
+    expect(quote.feeOwingCents).toBe(0);
+    expect(quote.refundCents).toBe(0);
+    expect(quote.extraction).toBeNull();
+    expect(quote.receipt).toBeNull();
   });
 
   it('est gratuite à exactement 24 h et au-delà', () => {
@@ -112,9 +112,10 @@ describe('frais d’annulation tardive', () => {
       now: new Date(startsAt.getTime() - 2 * 60 * 60 * 1000),
       preTaxCents: 5500,
       totalCents: 6324,
-      paymentMethod: 'en_ligne',
-      paymentStatus: 'paye',
+      paymentMethod: 'sur_place',
+      paymentStatus: 'a_encaisser',
       status: 'confirme',
+      onsiteLatePolicy: 'a_la_prochaine',
       gstNumber: '123456789 RT0001',
       qstNumber: '1234567890 TQ0001',
       taxNumbersPlaceholder: true,
@@ -127,9 +128,10 @@ describe('frais d’annulation tardive', () => {
       now: new Date(startsAt.getTime() - 2 * 60 * 60 * 1000),
       preTaxCents: 5500,
       totalCents: 6324,
-      paymentMethod: 'en_ligne',
-      paymentStatus: 'paye',
+      paymentMethod: 'sur_place',
+      paymentStatus: 'a_encaisser',
       status: 'confirme',
+      onsiteLatePolicy: 'a_la_prochaine',
       gstNumber: '999999999 RT0001',
       qstNumber: '9999999999 TQ0001',
       taxNumbersPlaceholder: false,

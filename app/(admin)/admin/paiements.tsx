@@ -92,7 +92,7 @@ export default function PaiementsScreen() {
             <Text variant="body-md" color={theme.color.text.secondary}>
               {selected.label}
             </Text>
-            <Text variant="body-sm">{`Montant ${formatCad(selected.amountCents)} · ${selected.method === 'en_ligne' ? 'En ligne' : 'Sur place'}`}</Text>
+            <Text variant="body-sm">{`Montant ${formatCad(selected.amountCents)} · ${selected.method === 'en_ligne' ? 'Ancien paiement en ligne' : 'Sur place'}`}</Text>
             <Text variant="body-sm">{`Frais ${formatCad(selected.feeCents)} · Remboursé ${formatCad(selected.refundedCents)}`}</Text>
             {extraction ? (
               <Text variant="caption" color={theme.color.text.muted}>

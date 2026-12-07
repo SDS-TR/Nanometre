@@ -124,8 +124,6 @@ export type CreateBookingInput = {
 
 export type LoyaltyView = LoyaltyState & { cutsPerReward: number };
 
-export type PreparedPayment = { mode: 'demo' | 'stripe'; clientSecret: string | null };
-
 export interface Repository {
   mode: 'local' | 'supabase';
   ready: Promise<void>;
@@ -147,13 +145,11 @@ export interface Repository {
   getMyBookings(): Promise<BookingView[]>;
   getBooking(id: string): Promise<BookingView>;
   createBooking(input: CreateBookingInput): Promise<BookingView>;
-  markPaid(bookingId: string): Promise<BookingView>;
   confirmOnSite(bookingId: string): Promise<BookingView>;
   abandonCheckout(bookingId: string): Promise<void>;
   cancelBooking(bookingId: string, now?: Date): Promise<BookingView>;
   getLoyalty(): Promise<LoyaltyView>;
   submitReview(input: { bookingId: string; stars: number; body: string }): Promise<void>;
-  prepareOnlinePayment(bookingId: string): Promise<PreparedPayment>;
   validatePromo(input: { code: string; date: string; subtotalCents: number }): Promise<{ code: string; discountCents: number }>;
   setNotificationOptIn(enabled: boolean): Promise<void>;
   notificationOptIn(): Promise<boolean>;

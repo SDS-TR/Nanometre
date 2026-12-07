@@ -45,7 +45,7 @@ export default function SalonScreen() {
           </Text>
         ))}
         <Button label="Modifier les horaires" variant="secondary" onPress={() => router.push('/admin/gestion/horaires')} />
-        <Text variant="label-sm">Annulation tardive sur place</Text>
+        <Text variant="label-sm">Annulation tardive</Text>
         <SegmentedControl<Salon['onsiteLatePolicy']>
           value={currentPolicy}
           onChange={setPolicy}
@@ -55,7 +55,7 @@ export default function SalonScreen() {
           ]}
         />
         <Text variant="body-sm" color={theme.color.text.secondary}>
-          Par défaut, une annulation à moins de 24 h payée sur place ne retient rien. L’autre réglage note le montant dû à la visite suivante, sans encaissement immédiat.
+          Par défaut, une annulation à moins de 24 h ne retient rien et ne prélève pas de carte. L’autre réglage note le montant dû à la visite suivante, sans encaissement immédiat.
         </Text>
         {error ? (
           <Text variant="body-sm" color={theme.color.error.default} accessibilityRole="alert" accessibilityLiveRegion="polite">
