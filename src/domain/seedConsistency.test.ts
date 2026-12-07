@@ -32,7 +32,14 @@ describe('seed admin_data', () => {
         booking.clientName === 'Alex Gagnon' &&
         booking.barberId === JULIEN,
     );
-    expect(alex).toMatchObject({ startMinute: 14 * 60 + 30, priceCents: 5500, totalCents: 6324, status: 'confirme' });
+    expect(alex).toMatchObject({
+      startMinute: 14 * 60 + 30,
+      priceCents: 5500,
+      totalCents: 6324,
+      status: 'confirme',
+      paymentMethod: 'sur_place',
+      paymentStatus: 'a_encaisser',
+    });
     const busy = seed.bookings
       .filter(
         (booking) =>
@@ -46,6 +53,21 @@ describe('seed admin_data', () => {
       expect(booking.startMinute).toBeGreaterThanOrEqual(9 * 60);
       expect(booking.startMinute + booking.durationMinutes).toBeLessThanOrEqual(19 * 60);
     }
+    const upcomingOnline = seed.bookings.filter(
+      (booking) => booking.status === 'confirme' && booking.date >= '2026-10-06' && (booking.paymentMethod === 'en_ligne' || booking.paymentStatus === 'paye'),
+    );
+    expect(upcomingOnline).toEqual([]);
+    const alexThursday = seed.bookings.find(
+      (booking) => booking.date === '2026-10-08' && booking.clientName === 'Alex Gagnon' && booking.barberId === JULIEN,
+    );
+    expect(alexThursday).toMatchObject({
+      startMinute: 9 * 60,
+      totalCents: 6324,
+      status: 'confirme',
+      paymentMethod: 'sur_place',
+      paymentStatus: 'a_encaisser',
+    });
+    expect(seed.bookings.some((booking) => booking.paymentMethod === 'en_ligne' && booking.status !== 'confirme')).toBe(true);
     expect(seed.services.map((service) => service.name).join(' ')).not.toContain("'");
     expect(freeSlots(generateSlots({ weekday: weekdayOfIso('2026-10-06'), durationMinutes: 60, busy })).map((slot) => slot.startMinute)).toEqual([
       14 * 60 + 15,
