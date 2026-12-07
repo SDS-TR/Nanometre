@@ -9,7 +9,7 @@ import { StatCard } from '../../../src/components/StatCard';
 import { LoadingBlock, StateMessage } from '../../../src/components/StateView';
 import { Text } from '../../../src/components/Text';
 import type { PaymentLine } from '../../../src/data/types';
-import { extractIncludedTaxes, formatCad, friendlyError, monthTitle, periodBounds, shiftMonth, teamDate } from '../../../src/domain';
+import { extractIncludedTaxes, formatCad, friendlyError, monthTitle, paymentMethodLabel, periodBounds, shiftMonth, teamDate } from '../../../src/domain';
 import { useAsync } from '../../../src/hooks/useAsync';
 import { useAppState } from '../../../src/providers/AppState';
 import { useTheme } from '../../../src/theme';
@@ -92,7 +92,7 @@ export default function PaiementsScreen() {
             <Text variant="body-md" color={theme.color.text.secondary}>
               {selected.label}
             </Text>
-            <Text variant="body-sm">{`Montant ${formatCad(selected.amountCents)} · ${selected.method === 'en_ligne' ? 'Ancien paiement en ligne' : 'Sur place'}`}</Text>
+            <Text variant="body-sm">{`Montant ${formatCad(selected.amountCents)} · ${paymentMethodLabel(selected.method)}`}</Text>
             <Text variant="body-sm">{`Frais ${formatCad(selected.feeCents)} · Remboursé ${formatCad(selected.refundedCents)}`}</Text>
             {extraction ? (
               <Text variant="caption" color={theme.color.text.muted}>

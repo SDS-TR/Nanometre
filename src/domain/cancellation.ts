@@ -69,6 +69,14 @@ export function extractIncludedTaxes(feeCents: number): TaxExtraction {
 
 export const TAX_PLACEHOLDER_NOTICE = 'Ces numéros sont des espaces réservés, pas des numéros fiscaux du salon.';
 
+/** Message affiché quand une annulation libère un ancien paiement déjà encaissé en ligne. */
+export function salonRefundMessage(refundCents: number): string | null {
+  if (refundCents <= 0) {
+    return null;
+  }
+  return `Tu es à plus de 24 h. Aucun frais. ${formatCad(refundCents)} déjà payés en ligne : le remboursement se règle au salon.`;
+}
+
 export function cancellationReceipt(
   extraction: TaxExtraction,
   gstNumber: string,
@@ -129,6 +137,7 @@ export function quoteCancellation(input: {
     feeApplies: false,
     feeCents: 0,
     feeOwingCents,
+    // Montant à rendre au comptoir. Le grand livre ne le marque pas remboursé.
     refundCents: !within24h && paidOnline ? input.totalCents : 0,
     extraction: owing ? extractIncludedTaxes(feeOwingCents) : null,
     receipt: owing

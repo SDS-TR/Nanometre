@@ -180,7 +180,7 @@ export default function AgendaScreen() {
           {cancelling ? `${cancelling.title} · ${formatTime(cancelling.startMinute)}` : ''}
         </Text>
         <Text variant="body-sm" color={theme.color.text.secondary}>
-          Un avis part au client. Moins de 24 h, aucun montant n’est prélevé. Selon le réglage du salon, le même montant peut être dû à la prochaine visite.
+          Un avis part au client. Moins de 24 h, aucun montant n’est prélevé. Selon le réglage du salon, le même montant peut être dû à la prochaine visite. Si la visite a déjà été payée en ligne, le remboursement se règle au salon.
         </Text>
         <Button
           label="Confirmer l’annulation"

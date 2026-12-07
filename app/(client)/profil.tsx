@@ -128,7 +128,7 @@ export default function ProfilScreen() {
             </View>
             <BottomSheet visible={deleteOpen} onClose={() => setDeleteOpen(false)} title="Supprimer le compte">
               <Text variant="body-sm" color={theme.color.text.secondary}>
-                Tes rendez-vous à venir sont annulés. Les reçus restent, sans ton nom. Écris SUPPRIMER pour confirmer.
+                Tes rendez-vous à venir sont annulés. Si l’un d’eux a déjà été payé en ligne, le remboursement se règle au salon. Les reçus restent, sans ton nom. Écris SUPPRIMER pour confirmer.
               </Text>
               <Input
                 label="Confirmation"

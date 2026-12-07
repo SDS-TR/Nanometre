@@ -682,7 +682,9 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         const upcoming = zonedDateTime(booking.date, booking.startMinute) > now && (booking.status === 'confirme' || booking.status === 'en_attente_paiement');
         if (upcoming) {
           booking.status = 'annule';
-          booking.paymentStatus = booking.paymentStatus === 'paye' ? 'rembourse' : 'echoue';
+          if (booking.paymentStatus !== 'paye') {
+            booking.paymentStatus = 'echoue';
+          }
         }
         booking.clientId = null;
         booking.clientName = 'Client supprimé';
@@ -965,15 +967,12 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         throw new Error(quote.reason === 'deja_annule' ? 'Ce rendez-vous est déjà annulé.' : 'Ce rendez-vous ne peut plus être annulé.');
       }
       booking.status = 'annule';
-      booking.refundedCents = quote.refundCents;
       booking.feeCents = 0;
       booking.feeGstCents = 0;
       booking.feeQstCents = 0;
       booking.feeHtCents = 0;
       booking.feeOwingCents = quote.feeOwingCents;
-      if (quote.refundCents > 0 && booking.paymentStatus === 'paye') {
-        booking.paymentStatus = 'rembourse';
-      } else if (booking.paymentStatus !== 'paye') {
+      if (booking.paymentStatus !== 'paye') {
         booking.paymentStatus = 'echoue';
       }
       if (booking.loyaltyRedeemed) {

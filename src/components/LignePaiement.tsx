@@ -1,5 +1,5 @@
 import { Pressable, View } from 'react-native';
-import { formatCad, formatLongDate } from '../domain';
+import { formatCad, formatLongDate, paymentMethodLabel } from '../domain';
 import type { PaymentLine } from '../data/types';
 import { useTheme } from '../theme';
 import { Badge } from './Badge';
@@ -12,6 +12,7 @@ const payStatus: Record<string, { label: string; tone: 'success' | 'warning' | '
   rembourse_partiel: { label: 'Partiel', tone: 'warning' },
   en_attente: { label: 'En attente', tone: 'neutral' },
   echoue: { label: 'Échoué', tone: 'error' },
+  remboursement_en_cours: { label: 'Remboursement en cours', tone: 'warning' },
 };
 
 export function LignePaiement({ line, onPress }: { line: PaymentLine; onPress?: () => void }) {
@@ -37,7 +38,7 @@ export function LignePaiement({ line, onPress }: { line: PaymentLine; onPress?: 
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: theme.space[2] }}>
         <Text variant="body-sm" color={theme.color.text.secondary} style={{ flex: 1 }}>
-          {formatLongDate(line.date)} · {line.label}
+          {`${formatLongDate(line.date)} · ${line.label} · ${paymentMethodLabel(line.method)}`}
         </Text>
         <Badge label={line.feeRefunded ? 'Frais remboursés' : status.label} tone={line.feeRefunded ? 'info' : status.tone} />
       </View>
