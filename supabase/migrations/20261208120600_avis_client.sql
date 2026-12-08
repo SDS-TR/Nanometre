@@ -32,6 +32,7 @@ as $$
     and p_status = 'en_attente'
     and p_stars between 1 and 5
     and p_body is not null
+    and char_length(p_body) <= 600
     and char_length(btrim(p_body)) <= 600
     and p_name = (select full_name from public.profiles where id = (select auth.uid()))
     and exists (
@@ -67,6 +68,42 @@ with check (
 revoke insert, select, update, delete on public.reviews from anon;
 revoke select, update, delete on public.reviews from authenticated;
 grant insert on public.reviews to authenticated;
+
+-- Le texte enregistré est le commentaire, sans espaces de bord, et jamais plus de 600 caractères.
+-- NOT VALID : les avis déjà en base ne sont pas relus ; les nouvelles lignes le sont.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'reviews_body_length'
+      and conrelid = 'public.reviews'::regclass
+  ) then
+    alter table public.reviews
+      add constraint reviews_body_length check (char_length(body) <= 600) not valid;
+  end if;
+end $$;
+
+create or replace function public.reviews_trim_body()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.body := btrim(coalesce(new.body, ''));
+  if char_length(new.body) > 600 then
+    raise exception 'Le commentaire dépasse 600 caractères.';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.reviews_trim_body() from public, anon, authenticated;
+grant execute on function public.reviews_trim_body() to authenticated;
+
+drop trigger if exists reviews_trim_body on public.reviews;
+create trigger reviews_trim_body
+before insert on public.reviews
+for each row execute function public.reviews_trim_body();
 
 create or replace function public.submit_review(p_booking uuid, p_stars int, p_body text)
 returns uuid

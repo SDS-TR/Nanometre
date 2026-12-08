@@ -203,13 +203,15 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     const direct = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32';
     const upcoming = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa33';
     const foreign = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa34';
-    for (const id of [honored, direct, upcoming, foreign]) {
+    const padded = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa35';
+    for (const id of [honored, direct, upcoming, foreign, padded]) {
       await pool.query(`delete from public.bookings where id = $1`, [id]);
     }
     await insertBooking(pool, { id: honored, clientId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -80 });
     await insertBooking(pool, { id: direct, clientId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -100 });
     await insertBooking(pool, { id: upcoming, clientId, method: 'sur_place', status: 'confirme', pay: 'a_encaisser', total: 4024, price: 3500, offsetHours: 40 });
     await insertBooking(pool, { id: foreign, clientId: ownerId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -120 });
+    await insertBooking(pool, { id: padded, clientId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -140 });
 
     const privileges = await pool.query<{ ins: boolean; sel: boolean; upd: boolean; anon: boolean }>(
       `select
@@ -291,10 +293,36 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
       client.query(
         `insert into public.reviews (booking_id, client_id, barber_id, service_id, client_name, stars, body, status)
-         values ($1, $2, $3, $4, 'Alex Gagnon', 4, 'Depuis la table', 'en_attente')`,
-        [direct, clientId, barberId, serviceId],
+         values ($1, $2, $3, $4, 'Alex Gagnon', 4, $5, 'en_attente')`,
+        [direct, clientId, barberId, serviceId, `${' '.repeat(80)}Depuis la table${' '.repeat(80)}`],
       ),
     );
+    const trimmed = await pool.query<{ body: string; n: number }>(
+      `select body, char_length(body)::int as n from public.reviews where booking_id = $1`,
+      [direct],
+    );
+    expect(trimmed.rows[0]).toEqual({ body: 'Depuis la table', n: 'Depuis la table'.length });
+    let paddedStored = false;
+    try {
+      await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(
+          `insert into public.reviews (booking_id, client_id, barber_id, service_id, client_name, stars, body, status)
+           values ($1, $2, $3, $4, 'Alex Gagnon', 4, $5, 'en_attente')`,
+          [padded, clientId, barberId, serviceId, `${' '.repeat(4000)}Court${' '.repeat(4000)}`],
+        ),
+      );
+      paddedStored = true;
+    } catch (error) {
+      expect(String(error)).toMatch(/600 caractères|row-level security|politique/i);
+    }
+    const inflated = await pool.query<{ body: string | null; n: number }>(
+      `select max(body) as body, coalesce(max(char_length(body)), 0)::int as n from public.reviews where booking_id = $1`,
+      [padded],
+    );
+    expect(inflated.rows[0].n).toBeLessThanOrEqual(600);
+    if (paddedStored) {
+      expect(inflated.rows[0].body).toBe('Court');
+    }
     await expect(
       withRole(pool, 'authenticated', { sub: clientId }, (client) =>
         client.query(`select public.submit_review($1::uuid, 3, 'Déjà inséré')`, [direct]),
@@ -325,7 +353,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       status: 'publie',
       clientName: 'Alex G.',
     });
-    await pool.query(`delete from public.reviews where booking_id = any($1::uuid[])`, [[honored, direct, upcoming, foreign]]);
+    await pool.query(`delete from public.reviews where booking_id = any($1::uuid[])`, [[honored, direct, upcoming, foreign, padded]]);
   });
 
   it('laisse un ancien paiement en ligne à régler au salon', async () => {
