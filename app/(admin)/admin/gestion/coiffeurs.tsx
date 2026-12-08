@@ -11,7 +11,7 @@ import { Screen } from '../../../../src/components/Screen';
 import { LoadingBlock, StateMessage } from '../../../../src/components/StateView';
 import { Text } from '../../../../src/components/Text';
 import type { ManagedBarber } from '../../../../src/data/types';
-import { friendlyError, reassignSummary, upcomingBarberMessage, WEEKDAY_CHIPS } from '../../../../src/domain';
+import { friendlyError, reassignSummary, settleAction, upcomingBarberMessage, WEEKDAY_CHIPS } from '../../../../src/domain';
 import { useAsync } from '../../../../src/hooks/useAsync';
 import { useAppState } from '../../../../src/providers/AppState';
 import { useTheme } from '../../../../src/theme';
@@ -52,18 +52,32 @@ export default function CoiffeursScreen() {
   const working = (barbers.data ?? []).filter((barber) => barber.active);
   const archived = (barbers.data ?? []).filter((barber) => !barber.active);
 
-  const run = (key: string, action: () => Promise<unknown>, success: string, failure: string) => {
+  const run = (
+    key: string,
+    action: () => Promise<unknown> | unknown,
+    success: string,
+    failure: string,
+    onError?: (text: string) => void,
+  ) => {
     setBusy(key);
-    action()
-      .then(() => {
-        toast({ message: success, tone: 'success' });
+    // settleAction attrape aussi une exception synchrone : le .catch chaîné
+    // sur action() ne la voyait pas, et busy restait posé.
+    void (async () => {
+      try {
+        const outcome = await settleAction(action, failure);
+        if (outcome.ok) {
+          toast({ message: success, tone: 'success' });
+        } else {
+          onError?.(outcome.message);
+          toast({ message: outcome.message, tone: 'error' });
+        }
         reload();
-      })
-      .catch((reason: unknown) => {
-        toast({ message: message(reason, failure), tone: 'error' });
-        reload();
-      })
-      .finally(() => setBusy(null));
+      } catch {
+        // L’action est déjà traduite. Un échec d’affichage ne laisse pas l’écran occupé.
+      } finally {
+        setBusy(null);
+      }
+    })();
   };
 
   const askArchive = (barber: ManagedBarber) => {
@@ -181,14 +195,17 @@ export default function CoiffeursScreen() {
                     label={day.label}
                     selected={days.has(day.weekday)}
                     disabled={busy !== null}
-                    onPress={() =>
+                    onPress={() => {
+                      const open = !days.has(day.weekday);
+                      setNotice((current) => (current?.id === barber.id && current.tone === 'error' ? null : current));
                       run(
                         `jour:${barber.id}`,
-                        () => repo.setBarberWeekday({ barberId: barber.id, weekday: day.weekday, open: !days.has(day.weekday) }),
-                        days.has(day.weekday) ? `${barber.shortName} ne travaille plus le ${day.long}.` : `${barber.shortName} travaille le ${day.long}.`,
-                        'Jour refusé.',
-                      )
-                    }
+                        () => repo.setBarberWeekday({ barberId: barber.id, weekday: day.weekday, open }),
+                        open ? `${barber.shortName} travaille le ${day.long}.` : `${barber.shortName} ne travaille plus le ${day.long}.`,
+                        'Ce jour ne peut pas être modifié.',
+                        (text) => setNotice({ id: barber.id, text, tone: 'error' }),
+                      );
+                    }}
                   />
                 ))}
               </View>

@@ -193,3 +193,19 @@ export function friendlyError(reason: unknown, fallback: string): string {
   const text = messageOf(reason).trim();
   return isKnownServerMessage(text) ? text : fallback;
 }
+
+export type SettledAction = { ok: true } | { ok: false; message: string };
+
+/**
+ * Exécute une action et ne rejette jamais.
+ * Une exception synchrone ou une promesse rejetée devient un message français
+ * (`friendlyError`). L’appelant peut donc toujours relâcher un état « occupé ».
+ */
+export async function settleAction(action: () => Promise<unknown> | unknown, fallback: string): Promise<SettledAction> {
+  try {
+    await action();
+    return { ok: true };
+  } catch (reason) {
+    return { ok: false, message: friendlyError(reason, fallback) };
+  }
+}
