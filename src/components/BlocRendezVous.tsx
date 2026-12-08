@@ -26,10 +26,13 @@ export function BlocRendezVous({ entry, children }: { entry: AgendaEntry; childr
         gap: theme.space[2],
       }}
     >
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.space[3] }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: theme.space[2] }}>
         <Text variant="label-md">{formatTimeRange(entry.startMinute, entry.endMinute)}</Text>
-        {entry.status ? <Badge label={statusLabel[entry.status] ?? entry.status} tone={entry.status === 'honore' ? 'success' : 'accent'} /> : null}
-        {blocked ? <Badge label="Bloqué" tone="warning" /> : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[2] }}>
+          {entry.status ? <Badge label={statusLabel[entry.status] ?? entry.status} tone={entry.status === 'honore' ? 'success' : 'accent'} /> : null}
+          {entry.payAtSalon ? <Badge label="À payer au salon" tone="info" /> : null}
+          {blocked ? <Badge label="Bloqué" tone="warning" /> : null}
+        </View>
       </View>
       <Text variant="heading-sm">{entry.title}</Text>
       <Text variant="body-sm" color={theme.color.text.secondary}>

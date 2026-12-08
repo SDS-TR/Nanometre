@@ -1123,6 +1123,11 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       emit();
       return present(state, booking);
     },
+    async createManualBooking(input) {
+      await ready;
+      const booking = await admin.createManualBooking(input);
+      return { id: booking.id };
+    },
     async honorBooking(bookingId) {
       await ready;
       await admin.honorBooking(bookingId);

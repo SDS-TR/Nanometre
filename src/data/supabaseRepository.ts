@@ -379,6 +379,21 @@ export function createSupabaseRepository(
       emit();
       return this.getBooking(input.bookingId);
     },
+    async createManualBooking(input) {
+      const id = await rows<string>(
+        supabase.rpc('admin_create_booking', {
+          p_client: input.clientId,
+          p_salon_client: input.salonClientId ?? null,
+          p_name: input.clientName,
+          p_service: input.serviceId,
+          p_barber: input.barberId,
+          p_date: input.date,
+          p_start: input.startMinute,
+        }),
+      );
+      emit();
+      return { id };
+    },
     async honorBooking(bookingId) {
       const { error } = await supabase.rpc('admin_honor', { p_booking: bookingId });
       fail(error);
