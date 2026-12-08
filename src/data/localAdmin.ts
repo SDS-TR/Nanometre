@@ -10,7 +10,10 @@ import {
   mergePromo,
   planBookingNotifications,
   planChangeNotification,
+  assertManualSlot,
   assertMovableSlot,
+  computeLineTaxes,
+  manualClientName,
   assertSalonHourBounds,
   futureOutsideHours,
   hoursConflictMessage,
@@ -339,6 +342,7 @@ export function createAdmin(input: {
           canHonor: booking.status === 'confirme' && zonedDateTime(booking.date, booking.startMinute).getTime() <= now,
           canMove: user.role === 'proprietaire' && booking.status === 'confirme',
           canCancel: user.role === 'proprietaire' && (booking.status === 'confirme' || booking.status === 'en_attente_paiement'),
+          payAtSalon: booking.paymentMethod === 'sur_place' && booking.paymentStatus === 'a_encaisser' && booking.status === 'confirme',
         }));
       const blocks: AgendaEntry[] = state.blocks
         .filter((block) => block.date === date && (!barberId || block.barberId === barberId))
@@ -357,6 +361,7 @@ export function createAdmin(input: {
           canHonor: false,
           canMove: false,
           canCancel: false,
+          payAtSalon: false,
         }));
       return [...bookings, ...blocks].sort((a, b) => a.startMinute - b.startMinute || a.barberName.localeCompare(b.barberName, 'fr'));
     },
@@ -448,6 +453,121 @@ export function createAdmin(input: {
       audit('deplacement', `${booking.clientName} → ${formatLongDate(payload.date)} ${formatTime(payload.startMinute)}`);
       this.notifyChange(booking, 'changement', `Ton rendez-vous est maintenant le ${formatLongDate(booking.date)} à ${formatTime(booking.startMinute)}.`);
       emit();
+    },
+    async createManualBooking(payload: {
+      clientId: string | null;
+      clientName: string;
+      serviceId: string;
+      barberId: string;
+      date: string;
+      startMinute: number;
+      now?: Date;
+    }) {
+      const user = actor();
+      assertCan(user.role, 'bookManual');
+      const barberId = scopeBarber(user.role, user.barberId, payload.barberId);
+      if (!barberId) {
+        throw new Error('Choisis un coiffeur.');
+      }
+      const chair = state.barbers.find((item) => item.id === barberId);
+      if (!chair) {
+        throw new Error('Coiffeur introuvable.');
+      }
+      if (!chair.active) {
+        throw new Error('Ce coiffeur est inactif.');
+      }
+      const staff = state.users.find((item) => item.role === 'coiffeur' && item.barberId === barberId);
+      if (staff?.active === false) {
+        throw new Error('Ce coiffeur est inactif.');
+      }
+      const service = state.services.find((item) => item.id === payload.serviceId);
+      if (!service) {
+        throw new Error('Prestation introuvable.');
+      }
+      if (service.active === false) {
+        throw new Error('Cette prestation est retirée.');
+      }
+      const allowed = state.eligibility.get(barberId);
+      let clientId: string | null = null;
+      let clientName: string;
+      if (payload.clientId) {
+        const client = state.users.find((item) => item.id === payload.clientId);
+        if (!client) {
+          throw new Error('Profil introuvable.');
+        }
+        if (client.active === false) {
+          throw new Error('Profil inactif');
+        }
+        if (client.role !== 'client') {
+          throw new Error('Choisis un client.');
+        }
+        clientId = client.id;
+        clientName = client.fullName;
+      } else {
+        clientName = manualClientName(payload.clientName);
+      }
+      const active = new Set(['confirme', 'honore', 'en_attente_paiement']);
+      const busy = state.bookings
+        .filter((booking) => booking.barberId === barberId && booking.date === payload.date && active.has(booking.status))
+        .map((booking) => ({ start: booking.startMinute, end: booking.startMinute + booking.durationMinutes }));
+      const blocked = state.blocks
+        .filter((block) => block.barberId === barberId && block.date === payload.date)
+        .map((block) => ({ start: block.startMinute, end: block.endMinute }));
+      const hours = salonDayHours(weekdayOfIso(payload.date), state.salonWeek);
+      assertManualSlot({
+        date: payload.date,
+        startMinute: payload.startMinute,
+        durationMinutes: service.durationMinutes,
+        openMinute: hours?.openMinute ?? 0,
+        closeMinute: hours?.closeMinute ?? 0,
+        salonOpen: hours !== null,
+        openWeekdays: state.schedules.get(barberId) ?? [0, 1, 2, 3, 4, 5, 6],
+        eligible: !allowed || allowed.includes(service.id),
+        busy,
+        blocked,
+        now: payload.now,
+      });
+      const taxes = computeLineTaxes(service.priceCents);
+      const booking: BookingRecord = {
+        id: crypto.randomUUID(),
+        clientId,
+        clientName,
+        barberId,
+        serviceId: service.id,
+        date: payload.date,
+        startMinute: payload.startMinute,
+        durationMinutes: service.durationMinutes,
+        priceCents: taxes.subtotalCents,
+        gstCents: taxes.gstCents,
+        qstCents: taxes.qstCents,
+        totalCents: taxes.totalCents,
+        paymentMethod: 'sur_place',
+        status: 'confirme',
+        paymentStatus: 'a_encaisser',
+        refundedCents: 0,
+        feeCents: 0,
+        feeGstCents: 0,
+        feeQstCents: 0,
+        feeHtCents: 0,
+        loyaltyRedeemed: false,
+        promoCode: null,
+        discountCents: 0,
+        createdAt: (payload.now ?? new Date()).toISOString(),
+        feeOwingCents: 0,
+      };
+      state.bookings.push(booking);
+      audit('rendez_vous_manuel', `${clientName} · ${formatLongDate(payload.date)} ${formatTime(payload.startMinute)} · À payer au salon`);
+      pushDrafts(
+        booking,
+        planBookingNotifications({
+          bookingId: booking.id,
+          startsAt: zonedDateTime(booking.date, booking.startMinute),
+          createdAt: payload.now ?? new Date(),
+          summary: `C’est réservé. ${summary(booking)}`,
+        }),
+      );
+      emit();
+      return booking;
     },
     async honorBooking(bookingId: string) {
       const user = actor();

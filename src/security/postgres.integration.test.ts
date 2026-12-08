@@ -353,6 +353,124 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = 1`);
   });
 
+  it('ajoute un rendez-vous au salon et refuse un créneau pris, bloqué ou fermé', async () => {
+    const coiffeurId = '33333333-3333-4333-8333-333333333333';
+    const testBarber = '20000000-0000-4000-8000-000000000099';
+    const day = upcoming(4);
+    const createdIds: string[] = [];
+    await pool.query(
+      `insert into public.barbers (id, slug, full_name, short_name, specialty, bio, years, photo_path, sort_order)
+       values ($1, 'manuel-test', 'Manuel Test', 'Manuel', 'Coupe', 'Bio', 1, 'manuel', 99)
+       on conflict (id) do nothing`,
+      [testBarber],
+    );
+    const existing = await pool.query(`select id from public.profiles where id = $1`, [coiffeurId]);
+    if (existing.rowCount === 0) {
+      await insertUser(pool, coiffeurId, 'julien.manuel@lenanometre.ca', 'Julien Morel', 'coiffeur', testBarber);
+    }
+    await pool.query(`update public.barbers set active = true where id = $1`, [barberId]);
+    await pool.query(`update public.services set active = true where id = $1`, [serviceId]);
+    await pool.query(`insert into public.barber_services (barber_id, service_id) values ($1, $2) on conflict do nothing`, [barberId, serviceId]);
+    for (const weekday of [0, 1, 2, 3, 4, 5, 6]) {
+      await pool.query(
+        `insert into public.schedules (barber_id, weekday, start_minute, end_minute)
+         values ($1, $2, 540, 1140)
+         on conflict (barber_id, weekday) do nothing`,
+        [barberId, weekday],
+      );
+    }
+    const savedHours = await pool.query<{ is_open: boolean; open_minute: number; close_minute: number }>(
+      `select is_open, open_minute, close_minute from public.salon_hours where weekday = 4`,
+    );
+    await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = 4`);
+    const call = (sql: string, params: unknown[], aal: 'aal1' | 'aal2' = 'aal2', sub = ownerId) =>
+      withRole(pool, 'authenticated', { sub, aal }, (client) => client.query(sql, params));
+    const create = `select public.admin_create_booking($1::uuid, $2, $3::uuid, $4::uuid, $5::date, $6) as id`;
+    try {
+      await expect(call(create, [clientId, 'Alex', serviceId, barberId, day, 900], 'aal2', clientId)).rejects.toThrow(/Accès refusé/);
+      await expect(call(create, [clientId, 'Alex', serviceId, barberId, day, 900], 'aal2', coiffeurId)).rejects.toThrow(/Accès refusé/);
+      await expect(call(create, [clientId, 'Alex', serviceId, barberId, day, 900], 'aal1')).rejects.toThrow(/Vérification renforcée requise/);
+      await expect(call(create, [coiffeurId, 'Julien', serviceId, barberId, day, 900])).rejects.toThrow(/Choisis un client/);
+      await expect(call(create, [null, 'A', serviceId, barberId, day, 900])).rejects.toThrow(/nom du client/);
+
+      const anon = await pool.query(
+        `select has_function_privilege('anon', 'public.admin_create_booking(uuid, text, uuid, uuid, date, integer)', 'execute') as ok`,
+      );
+      expect(anon.rows[0].ok).toBe(false);
+      const staff = await pool.query(
+        `select has_function_privilege('authenticated', 'public.admin_create_booking(uuid, text, uuid, uuid, date, integer)', 'execute') as ok`,
+      );
+      expect(staff.rows[0].ok).toBe(true);
+
+      const created = await call(create, [clientId, 'Mauvais nom', serviceId, barberId, day, 900]);
+      createdIds.push(created.rows[0].id);
+      const row = await pool.query<{
+        id: string;
+        client_name: string;
+        method: string;
+        status: string;
+        pay: string;
+        loyalty: boolean;
+      }>(
+        `select b.id, b.client_name, b.payment_method::text as method, b.status::text as status, p.status::text as pay, b.loyalty_redeemed as loyalty
+         from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
+        [created.rows[0].id],
+      );
+      expect(row.rows[0]).toMatchObject({
+        client_name: 'Alex Gagnon',
+        method: 'sur_place',
+        status: 'confirme',
+        pay: 'a_encaisser',
+        loyalty: false,
+      });
+      const logged = await pool.query(
+        `select detail->>'client' as client, detail->>'paiement' as paiement from public.audit_log where action = 'rendez_vous_manuel' and entity_id = $1`,
+        [created.rows[0].id],
+      );
+      expect(logged.rows[0]).toEqual({ client: 'Alex Gagnon', paiement: 'sur_place' });
+      await expect(call(create, [null, '  Sam   Roy ', serviceId, barberId, day, 900])).rejects.toThrow(/déjà un rendez-vous/);
+
+      const guest = await call(create, [null, '  Sam   Roy ', serviceId, barberId, day, 960]);
+      createdIds.push(guest.rows[0].id);
+      const guestRow = await pool.query<{ client_name: string; client_id: string | null }>(
+        `select client_name, client_id from public.bookings where id = $1`,
+        [guest.rows[0].id],
+      );
+      expect(guestRow.rows[0]).toEqual({ client_name: 'Sam Roy', client_id: null });
+
+      await pool.query(
+        `insert into public.blocked_slots (barber_id, starts_at, ends_at, reason)
+         values ($1, ($2::date::timestamp + make_interval(mins => 1020)) at time zone 'America/Toronto',
+                 ($2::date::timestamp + make_interval(mins => 1080)) at time zone 'America/Toronto', 'Pause')`,
+        [barberId, day],
+      );
+      await expect(call(create, [null, 'Lucie Poirier', serviceId, barberId, day, 1020])).rejects.toThrow(/bloqué/);
+
+      await pool.query(`update public.salon_hours set is_open = false where weekday = 1`);
+      await expect(call(create, [null, 'Lucie Poirier', serviceId, barberId, upcoming(1), 900])).rejects.toThrow(/fermé/);
+    } finally {
+      await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = 1`);
+      const hours = savedHours.rows[0];
+      if (hours) {
+        await pool.query(`update public.salon_hours set is_open = $1, open_minute = $2, close_minute = $3 where weekday = 4`, [
+          hours.is_open,
+          hours.open_minute,
+          hours.close_minute,
+        ]);
+      }
+      await pool.query(
+        `delete from public.blocked_slots where barber_id = $1 and reason = 'Pause' and (starts_at at time zone 'America/Toronto')::date = $2::date`,
+        [barberId, day],
+      );
+      if (createdIds.length > 0) {
+        await pool.query(`delete from public.notification_jobs where booking_id = any($1::uuid[])`, [createdIds]);
+        await pool.query(`delete from public.bookings where id = any($1::uuid[])`, [createdIds]);
+      }
+      await pool.query(`delete from auth.users where id = $1`, [coiffeurId]);
+      await pool.query(`delete from public.barbers where id = $1`, [testBarber]);
+    }
+  });
+
   it('refuse un prix nul et un pourcentage hors limites, et garde le compteur promo', async () => {
     await expect(
       withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>

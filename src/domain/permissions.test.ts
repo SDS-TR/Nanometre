@@ -9,6 +9,9 @@ describe('matrice des droits', () => {
     expect(can('coiffeur', 'payments')).toBe(false);
     expect(can('coiffeur', 'agenda')).toBe(true);
     expect(can('coiffeur', 'honor')).toBe(true);
+    expect(can('proprietaire', 'bookManual')).toBe(true);
+    expect(can('coiffeur', 'bookManual')).toBe(false);
+    expect(can('client', 'bookManual')).toBe(false);
     expect(can('client', 'agenda')).toBe(false);
     expect(() => assertCan('coiffeur', 'refund')).toThrow(AccessDeniedError);
     expect(() => assertCan('coiffeur', 'refund')).toThrow('Accès refusé');
