@@ -17,6 +17,7 @@ type Props = {
   returnKeyType?: 'done' | 'next' | 'go';
   onSubmitEditing?: () => void;
   disabled?: boolean;
+  accessibilityHint?: string;
 };
 
 export function Input({
@@ -33,6 +34,7 @@ export function Input({
   returnKeyType,
   onSubmitEditing,
   disabled = false,
+  accessibilityHint,
 }: Props) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
@@ -43,6 +45,7 @@ export function Input({
       </Text>
       <TextInput
         accessibilityLabel={label}
+        accessibilityHint={accessibilityHint}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}

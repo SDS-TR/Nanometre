@@ -39,6 +39,13 @@ export function salonContactEmail(): string {
   return salonStaffEmail('karim');
 }
 
+/**
+ * Responsable de la protection des renseignements personnels (Loi 25).
+ * Courriel confirmé, celui de la politique de confidentialité.
+ * Distinct de salonContactEmail(), qui suit le domaine du site.
+ */
+export const SALON_PRIVACY_EMAIL = 'carpananometre@gmail.com';
+
 /** Pied de page du profil. La ville confirmée, sans le code postal. */
 export function salonProfileCaption(): string {
   if (!salonCityConfirmed) {
