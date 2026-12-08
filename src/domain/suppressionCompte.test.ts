@@ -67,9 +67,10 @@ describe('écran de suppression', () => {
   const textes = [EXPLICATION_SUPPRESSION, INDICATION_CONFIRMATION, MESSAGE_DEMANDE_NOTEE, SUITE_DANS_L_APP].join('\n');
 
   it('explique l’action irréversible sans inventer la ville ni le domaine', () => {
-    expect(EXPLICATION_SUPPRESSION).toMatch(/Apple/);
-    expect(EXPLICATION_SUPPRESSION).toMatch(/Google/);
-    expect(EXPLICATION_SUPPRESSION).toMatch(/Loi 25/);
+    expect(EXPLICATION_SUPPRESSION).not.toMatch(/Apple/);
+    expect(EXPLICATION_SUPPRESSION).not.toMatch(/exigent cette voie/);
+    expect(EXPLICATION_SUPPRESSION).toMatch(/Google Play demande cette page/);
+    expect(EXPLICATION_SUPPRESSION).toMatch(/Loi 25 te permet de joindre le responsable/);
     expect(textes).toMatch(/irréversible/);
     expect(textes).toMatch(/SUPPRIMER/);
     expect(textes).toMatch(/30 jours/);

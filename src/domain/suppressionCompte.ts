@@ -17,7 +17,7 @@ export function courrielCompteValide(email: string): boolean {
 export const TITRE_SUPPRESSION = 'Fermer ton compte';
 
 export const EXPLICATION_SUPPRESSION =
-  'Tu peux demander la suppression de ton compte depuis cette page, sans réinstaller l’application. Apple, Google et la Loi 25 exigent cette voie. La suppression, une fois faite, est irréversible : le compte est fermé et ne se rouvre pas. Les rendez-vous à venir sont annulés. Un rendez-vous déjà payé en ligne se rembourse au salon. Les reçus exigés par la loi fiscale restent six ans, sans ton nom. Les notes du salon sont retirées après 24 mois. Le responsable de la protection des renseignements personnels te répond dans les 30 jours.';
+  'Tu peux demander la suppression de ton compte depuis cette page, sans réinstaller l’application. Google Play demande cette page en plus de la suppression offerte dans l’app. La Loi 25 te permet de joindre le responsable de la protection des renseignements personnels. La suppression, une fois faite, est irréversible : le compte est fermé et ne se rouvre pas. Les rendez-vous à venir sont annulés. Un rendez-vous déjà payé en ligne se rembourse au salon. Les reçus exigés par la loi fiscale restent six ans, sans ton nom. Les notes du salon sont retirées après 24 mois. Le responsable te répond dans les 30 jours.';
 
 export const INDICATION_CONFIRMATION = 'Écris SUPPRIMER pour confirmer. Tu demandes une suppression irréversible.';
 
