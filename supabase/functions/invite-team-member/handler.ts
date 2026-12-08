@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.2';
+import { salonAuthCallbackUrl } from '../../../src/domain/salonIdentity.ts';
 import { accessLevel, inviteAck, planTeamInvite, type StaffInviteRole } from './logic.ts';
 
 /** Accès serveur dont la fonction a besoin. Injecté pour les tests Deno. */
@@ -105,10 +106,11 @@ export function runtimeFromEnv(): InviteRuntime | { missing: true } {
       const { error } = await admin.from('audit_log').insert(entry);
       return { ok: !error };
     },
-    // Le modèle Auth « Invite user » doit être
-    // https://lenanometre.ca/auth/callback?token_hash={{ .TokenHash }}&type=invite
+    // Le modèle Auth « Invite user » doit être l’origine de salonAuthCallbackUrl()
+    // suivie de ?token_hash={{ .TokenHash }}&type=invite.
+    // Le domaine est celui de src/domain/salonIdentity.ts (TODO à confirmer).
     // Le client est en PKCE et refuse le fragment #access_token= de l'invitation par défaut.
-    redirectTo: Deno.env.get('INVITE_REDIRECT_URL') ?? 'https://lenanometre.ca/auth/callback',
+    redirectTo: Deno.env.get('INVITE_REDIRECT_URL') ?? salonAuthCallbackUrl(),
     logError(event, detail) {
       console.error(JSON.stringify({ fonction: 'invite-team-member', event, ...detail }));
     },

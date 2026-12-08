@@ -128,7 +128,7 @@ L’intégration continue (`.github/workflows/ci.yml`) lance `expo-doctor`, le c
 
 ## Données et identité
 
-Adresse de démonstration : 425, rue Saint-Vallier Ouest, Québec (Québec) G1K 1K8. Téléphone 418 555-0199. Fuseau `America/Toronto`. Numéros de TPS `123456789 RT0001` et de TVQ `1234567890 TQ0001` : ce sont des espaces réservés.
+Adresse de démonstration : 425, rue Saint-Vallier Ouest, Québec (Québec) G1K 1K8. Téléphone 418 555-0199. Fuseau `America/Toronto`. Numéros de TPS `123456789 RT0001` et de TVQ `1234567890 TQ0001` : ce sont des espaces réservés. La ville et le domaine du site sont à confirmer. Les deux se changent dans `src/domain/salonIdentity.ts` (`TODO à confirmer`). Le propriétaire les voit dans Gestion > Salon.
 
 Les photos dans `assets/photos` restent provisoires. L’accueil ne le dit plus : les remplacer par les photos du salon avant la soumission.
 

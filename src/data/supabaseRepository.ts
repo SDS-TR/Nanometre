@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CUTS_PER_REWARD, zonedDateTime, type ReassignResult } from '../domain';
+import { CUTS_PER_REWARD, salonAuthCallbackUrl, zonedDateTime, type ReassignResult } from '../domain';
 import { markPushClearPending, resumePushClear } from './pushClear';
 import type {
   PriceHistoryEntry,
@@ -165,7 +165,7 @@ export function createSupabaseRepository(
       return session;
     },
     async sendMagicLink(email) {
-      const redirect = typeof window === 'undefined' ? 'https://lenanometre.ca/auth/callback' : `${window.location.origin}/auth/callback`;
+      const redirect = typeof window === 'undefined' ? salonAuthCallbackUrl() : `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signInWithOtp({
         email: email.trim(),
         options: { emailRedirectTo: redirect },

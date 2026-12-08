@@ -10,6 +10,7 @@ import { ListItem } from '../../src/components/ListItem';
 import { Screen } from '../../src/components/Screen';
 import { SegmentedControl } from '../../src/components/SegmentedControl';
 import { Text } from '../../src/components/Text';
+import { salonProfileCaption } from '../../src/domain';
 import { useAsync } from '../../src/hooks/useAsync';
 import { registerForPush } from '../../src/lib/push';
 import { useAppState } from '../../src/providers/AppState';
@@ -196,7 +197,7 @@ export default function ProfilScreen() {
           </View>
         ) : null}
         <Text variant="caption" color={theme.color.text.muted}>
-          Le Nanomètre · Québec · prix en dollars canadiens
+          {salonProfileCaption()}
         </Text>
       </View>
     </Screen>
