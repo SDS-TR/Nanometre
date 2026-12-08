@@ -456,6 +456,7 @@ export function createAdmin(input: {
     },
     async createManualBooking(payload: {
       clientId: string | null;
+      salonClientId?: string | null;
       clientName: string;
       serviceId: string;
       barberId: string;
@@ -489,8 +490,19 @@ export function createAdmin(input: {
       }
       const allowed = state.eligibility.get(barberId);
       let clientId: string | null = null;
+      let salonClientId: string | null = null;
       let clientName: string;
-      if (payload.clientId) {
+      if (payload.clientId && payload.salonClientId) {
+        throw new Error('Choisis un client.');
+      }
+      if (payload.salonClientId) {
+        const file = state.salonClients.find((item) => item.id === payload.salonClientId);
+        if (!file) {
+          throw new Error('Profil introuvable.');
+        }
+        salonClientId = file.id;
+        clientName = file.name;
+      } else if (payload.clientId) {
         const client = state.users.find((item) => item.id === payload.clientId);
         if (!client) {
           throw new Error('Profil introuvable.');
@@ -531,6 +543,7 @@ export function createAdmin(input: {
       const booking: BookingRecord = {
         id: crypto.randomUUID(),
         clientId,
+        salonClientId,
         clientName,
         barberId,
         serviceId: service.id,

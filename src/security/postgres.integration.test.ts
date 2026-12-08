@@ -385,24 +385,24 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = 4`);
     const call = (sql: string, params: unknown[], aal: 'aal1' | 'aal2' = 'aal2', sub = ownerId) =>
       withRole(pool, 'authenticated', { sub, aal }, (client) => client.query(sql, params));
-    const create = `select public.admin_create_booking($1::uuid, $2, $3::uuid, $4::uuid, $5::date, $6) as id`;
+    const create = `select public.admin_create_booking($1::uuid, $2::uuid, $3, $4::uuid, $5::uuid, $6::date, $7) as id`;
     try {
-      await expect(call(create, [clientId, 'Alex', serviceId, barberId, day, 900], 'aal2', clientId)).rejects.toThrow(/Accès refusé/);
-      await expect(call(create, [clientId, 'Alex', serviceId, barberId, day, 900], 'aal2', coiffeurId)).rejects.toThrow(/Accès refusé/);
-      await expect(call(create, [clientId, 'Alex', serviceId, barberId, day, 900], 'aal1')).rejects.toThrow(/Vérification renforcée requise/);
-      await expect(call(create, [coiffeurId, 'Julien', serviceId, barberId, day, 900])).rejects.toThrow(/Choisis un client/);
-      await expect(call(create, [null, 'A', serviceId, barberId, day, 900])).rejects.toThrow(/nom du client/);
+      await expect(call(create, [clientId, null, 'Alex', serviceId, barberId, day, 900], 'aal2', clientId)).rejects.toThrow(/Accès refusé/);
+      await expect(call(create, [clientId, null, 'Alex', serviceId, barberId, day, 900], 'aal2', coiffeurId)).rejects.toThrow(/Accès refusé/);
+      await expect(call(create, [clientId, null, 'Alex', serviceId, barberId, day, 900], 'aal1')).rejects.toThrow(/Vérification renforcée requise/);
+      await expect(call(create, [coiffeurId, null, 'Julien', serviceId, barberId, day, 900])).rejects.toThrow(/Choisis un client/);
+      await expect(call(create, [null, null, 'A', serviceId, barberId, day, 900])).rejects.toThrow(/nom du client/);
 
       const anon = await pool.query(
-        `select has_function_privilege('anon', 'public.admin_create_booking(uuid, text, uuid, uuid, date, integer)', 'execute') as ok`,
+        `select has_function_privilege('anon', 'public.admin_create_booking(uuid, uuid, text, uuid, uuid, date, integer)', 'execute') as ok`,
       );
       expect(anon.rows[0].ok).toBe(false);
       const staff = await pool.query(
-        `select has_function_privilege('authenticated', 'public.admin_create_booking(uuid, text, uuid, uuid, date, integer)', 'execute') as ok`,
+        `select has_function_privilege('authenticated', 'public.admin_create_booking(uuid, uuid, text, uuid, uuid, date, integer)', 'execute') as ok`,
       );
       expect(staff.rows[0].ok).toBe(true);
 
-      const created = await call(create, [clientId, 'Mauvais nom', serviceId, barberId, day, 900]);
+      const created = await call(create, [clientId, null, 'Mauvais nom', serviceId, barberId, day, 900]);
       createdIds.push(created.rows[0].id);
       const row = await pool.query<{
         id: string;
@@ -428,9 +428,9 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
         [created.rows[0].id],
       );
       expect(logged.rows[0]).toEqual({ client: 'Alex Gagnon', paiement: 'sur_place' });
-      await expect(call(create, [null, '  Sam   Roy ', serviceId, barberId, day, 900])).rejects.toThrow(/déjà un rendez-vous/);
+      await expect(call(create, [null, null, '  Sam   Roy ', serviceId, barberId, day, 900])).rejects.toThrow(/déjà un rendez-vous/);
 
-      const guest = await call(create, [null, '  Sam   Roy ', serviceId, barberId, day, 960]);
+      const guest = await call(create, [null, null, '  Sam   Roy ', serviceId, barberId, day, 960]);
       createdIds.push(guest.rows[0].id);
       const guestRow = await pool.query<{ client_name: string; client_id: string | null }>(
         `select client_name, client_id from public.bookings where id = $1`,
@@ -438,16 +438,30 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       );
       expect(guestRow.rows[0]).toEqual({ client_name: 'Sam Roy', client_id: null });
 
+      const fiche = await call(`select public.admin_add_salon_client($1, $2, $3) as data`, ['Camille Roy', '418 555-0142', null]);
+      const salonId = (fiche.rows[0].data as { id: string }).id;
+      await expect(call(create, [clientId, salonId, 'Camille Roy', serviceId, barberId, day, 990])).rejects.toThrow(/Choisis un client/);
+      const linked = await call(create, [null, salonId, 'Mauvais nom', serviceId, barberId, day, 990]);
+      createdIds.push(linked.rows[0].id);
+      const linkedRow = await pool.query<{ client_name: string; client_id: string | null; salon_client_id: string }>(
+        `select client_name, client_id, salon_client_id from public.bookings where id = $1`,
+        [linked.rows[0].id],
+      );
+      expect(linkedRow.rows[0]).toEqual({ client_name: 'Camille Roy', client_id: null, salon_client_id: salonId });
+      await expect(
+        call(create, [null, '99999999-9999-4999-8999-999999999999', 'Inconnu', serviceId, barberId, day, 1080]),
+      ).rejects.toThrow(/introuvable/);
+
       await pool.query(
         `insert into public.blocked_slots (barber_id, starts_at, ends_at, reason)
          values ($1, ($2::date::timestamp + make_interval(mins => 1020)) at time zone 'America/Toronto',
                  ($2::date::timestamp + make_interval(mins => 1080)) at time zone 'America/Toronto', 'Pause')`,
         [barberId, day],
       );
-      await expect(call(create, [null, 'Lucie Poirier', serviceId, barberId, day, 1020])).rejects.toThrow(/bloqué/);
+      await expect(call(create, [null, null, 'Lucie Poirier', serviceId, barberId, day, 1020])).rejects.toThrow(/bloqué/);
 
       await pool.query(`update public.salon_hours set is_open = false where weekday = 1`);
-      await expect(call(create, [null, 'Lucie Poirier', serviceId, barberId, upcoming(1), 900])).rejects.toThrow(/fermé/);
+      await expect(call(create, [null, null, 'Lucie Poirier', serviceId, barberId, upcoming(1), 900])).rejects.toThrow(/fermé/);
     } finally {
       await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = 1`);
       const hours = savedHours.rows[0];
@@ -466,6 +480,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
         await pool.query(`delete from public.notification_jobs where booking_id = any($1::uuid[])`, [createdIds]);
         await pool.query(`delete from public.bookings where id = any($1::uuid[])`, [createdIds]);
       }
+      await pool.query(`delete from public.salon_clients where full_name = 'Camille Roy'`);
       await pool.query(`delete from auth.users where id = $1`, [coiffeurId]);
       await pool.query(`delete from public.barbers where id = $1`, [testBarber]);
     }

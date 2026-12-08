@@ -1,4 +1,4 @@
--- Le propriétaire ajoute un rendez-vous (client qui appelle ou qui passe).
+-- Le propriétaire ajoute un rendez-vous (compte, fiche salon_clients, ou nom seul).
 -- Toujours confirmé et payable au salon : pas de promo, pas de coupe offerte.
 -- Même verrou de chaise que create_booking, mêmes heures, mêmes chevauchements.
 -- Un créneau pris, bloqué ou fermé est refusé avant toute écriture.
@@ -34,6 +34,7 @@ $$;
 
 create or replace function public.admin_create_booking(
   p_client uuid,
+  p_salon_client uuid,
   p_name text,
   p_service uuid,
   p_barber uuid,
@@ -47,6 +48,7 @@ as $$
 declare
   v_id uuid := gen_random_uuid();
   v_client uuid;
+  v_salon uuid;
   v_name text;
   v_role public.user_role;
   v_active boolean;
@@ -78,7 +80,17 @@ begin
   if p_start is null or p_start < 0 or p_start % 15 <> 0 then
     raise exception 'Heure invalide.';
   end if;
-  if p_client is not null then
+  if p_client is not null and p_salon_client is not null then
+    raise exception 'Choisis un client.';
+  end if;
+  if p_salon_client is not null then
+    select full_name into v_name from public.salon_clients where id = p_salon_client;
+    if not found then
+      raise exception 'Profil introuvable.';
+    end if;
+    v_client := null;
+    v_salon := p_salon_client;
+  elsif p_client is not null then
     select full_name, role, active into v_name, v_role, v_active
     from public.profiles where id = p_client;
     if not found then
@@ -91,12 +103,14 @@ begin
       raise exception 'Choisis un client.';
     end if;
     v_client := p_client;
+    v_salon := null;
   else
     v_name := regexp_replace(btrim(coalesce(p_name, '')), '[[:space:]]+', ' ', 'g');
     if char_length(v_name) < 2 or char_length(v_name) > 80 then
       raise exception 'Indique le nom du client (2 à 80 caractères).';
     end if;
     v_client := null;
+    v_salon := null;
   end if;
   -- Même ordre que create_booking : chaise, puis prestation, puis le jour du salon.
   select active into v_barber_active from public.barbers where id = p_barber for update;
@@ -160,11 +174,11 @@ begin
   end if;
   select gst_cents, qst_cents, total_cents into v_gst, v_qst, v_total from public.line_taxes(v_price);
   insert into public.bookings (
-    id, client_id, client_name, barber_id, service_id, starts_at, ends_at, duration_minutes,
+    id, client_id, salon_client_id, client_name, barber_id, service_id, starts_at, ends_at, duration_minutes,
     price_cents, gst_cents, qst_cents, total_cents, payment_method, status, loyalty_redeemed,
     promo_code, discount_cents
   ) values (
-    v_id, v_client, v_name, p_barber, p_service, v_starts, v_starts + make_interval(mins => v_duration), v_duration,
+    v_id, v_client, v_salon, v_name, p_barber, p_service, v_starts, v_starts + make_interval(mins => v_duration), v_duration,
     v_price, v_gst, v_qst, v_total, 'sur_place'::public.payment_method, 'confirme'::public.booking_status,
     false, null, 0
   );
@@ -176,7 +190,7 @@ begin
     'rendez_vous_manuel',
     'booking',
     v_id::text,
-    jsonb_build_object('client', v_name, 'date', p_date, 'start', p_start, 'paiement', 'sur_place')
+    jsonb_build_object('client', v_name, 'date', p_date, 'start', p_start, 'paiement', 'sur_place', 'salonClientId', v_salon)
   );
   return v_id;
 exception
@@ -185,8 +199,8 @@ exception
 end;
 $$;
 
-revoke all on function public.admin_create_booking(uuid, text, uuid, uuid, date, int) from public, anon, authenticated;
-grant execute on function public.admin_create_booking(uuid, text, uuid, uuid, date, int) to authenticated;
+revoke all on function public.admin_create_booking(uuid, uuid, text, uuid, uuid, date, int) from public, anon, authenticated;
+grant execute on function public.admin_create_booking(uuid, uuid, text, uuid, uuid, date, int) to authenticated;
 
 -- L’agenda indique les visites encore à encaisser au comptoir.
 create or replace function public.admin_agenda(p_date date, p_barber uuid)

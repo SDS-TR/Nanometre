@@ -383,7 +383,7 @@ export function createSupabaseRepository(
       const id = await rows<string>(
         supabase.rpc('admin_create_booking', {
           p_client: input.clientId,
-          p_salon_client: input.salonClientId,
+          p_salon_client: input.salonClientId ?? null,
           p_name: input.clientName,
           p_service: input.serviceId,
           p_barber: input.barberId,

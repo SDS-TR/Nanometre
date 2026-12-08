@@ -150,6 +150,50 @@ describe('ajout manuel depuis l’agenda', () => {
     expect((await data.listAudit()).filter((item) => item.action === 'rendez_vous_manuel')).toHaveLength(1);
   });
 
+  it('rattache le rendez-vous à une fiche du salon', async () => {
+    const { data, serviceId, barberId } = await ownerRepo();
+    const file = await data.addSalonClient({ name: '  Camille   Roy ', phone: '418 555-0142' });
+    const listed = await data.listSalonClients();
+    expect(listed.map((client) => client.id)).toContain(file.id);
+    const service = (await data.getServices()).find((item) => item.id === serviceId);
+    const { date, first } = await openSlot(data, barberId, serviceId, service?.durationMinutes ?? 30);
+    const created = await data.createManualBooking({
+      clientId: null,
+      salonClientId: file.id,
+      clientName: 'Mauvais nom',
+      serviceId,
+      barberId,
+      date,
+      startMinute: first,
+    });
+    const entry = (await data.getAgenda({ date, barberId })).find((item) => item.id === created.id);
+    expect(entry).toMatchObject({ title: 'Camille Roy', payAtSalon: true });
+    const dossier = (await data.listClients()).find((client) => client.id === `salon:${file.id}`);
+    expect(dossier?.name).toBe('Camille Roy');
+    await expect(
+      data.createManualBooking({
+        clientId: '20000000-0000-4000-8000-000000000099',
+        salonClientId: file.id,
+        clientName: 'Camille Roy',
+        serviceId,
+        barberId,
+        date,
+        startMinute: first,
+      }),
+    ).rejects.toThrow('Choisis un client.');
+    await expect(
+      data.createManualBooking({
+        clientId: null,
+        salonClientId: '00000000-0000-4000-8000-000000000099',
+        clientName: 'Inconnu',
+        serviceId,
+        barberId,
+        date,
+        startMinute: first,
+      }),
+    ).rejects.toThrow('Profil introuvable.');
+  });
+
   it('réserve l’ajout au propriétaire', async () => {
     const data = await repo();
     await data.signIn('julien.morel@lenanometre.ca', 'nanometre');
@@ -216,8 +260,9 @@ describe('migration rendez-vous manuel', () => {
     expect(sql).toContain('Ce créneau a déjà un rendez-vous.');
     expect(sql).toContain('Ce créneau est bloqué.');
     expect(sql).toContain('Le salon est fermé ce jour-là.');
-    expect(sql).toContain('revoke all on function public.admin_create_booking(uuid, text, uuid, uuid, date, int) from public, anon, authenticated');
-    expect(sql).toContain('grant execute on function public.admin_create_booking(uuid, text, uuid, uuid, date, int) to authenticated');
+    expect(sql).toContain('revoke all on function public.admin_create_booking(uuid, uuid, text, uuid, uuid, date, int) from public, anon, authenticated');
+    expect(sql).toContain('grant execute on function public.admin_create_booking(uuid, uuid, text, uuid, uuid, date, int) to authenticated');
+    expect(sql).toContain('salon_client_id');
     expect(sql).toContain("set search_path = ''");
     expect(sql).not.toContain('p_redeem');
   });

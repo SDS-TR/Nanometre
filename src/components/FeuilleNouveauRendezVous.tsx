@@ -30,8 +30,9 @@ function accountId(id: string): string | null {
 export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId, error, loading, onClose, onConfirm }: Props) {
   const theme = useTheme();
   const wasOpen = useRef(false);
-  const [mode, setMode] = useState<'connu' | 'appel'>('appel');
+  const [mode, setMode] = useState<'appel' | 'fiche' | 'compte'>('appel');
   const [clientKey, setClientKey] = useState<string | null>(null);
+  const [salonKey, setSalonKey] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [query, setQuery] = useState('');
   const [serviceId, setServiceId] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId
   const barbers = useAsync((repository) => repository.getBarbers(), [visible]);
   const salon = useAsync((repository) => repository.getSalon(), [visible]);
   const clients = useAsync((repository) => (visible ? repository.listClients() : Promise.resolve([])), [visible]);
+  const salonClients = useAsync((repository) => (visible ? repository.listSalonClients() : Promise.resolve([])), [visible]);
   const slots = useAsync(
     (repository) =>
       visible && serviceId && barberId
@@ -54,6 +56,7 @@ export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId
     if (visible && !wasOpen.current) {
       setMode('appel');
       setClientKey(null);
+      setSalonKey(null);
       setName('');
       setQuery('');
       setServiceId(null);
@@ -73,14 +76,16 @@ export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId
     return !barber || barber.serviceIds.includes(service.id);
   });
   const needle = query.trim().toLocaleLowerCase('fr');
-  const known = (clients.data ?? []).filter((client) => !needle || client.name.toLocaleLowerCase('fr').includes(needle));
-  const shown = known.slice(0, 24);
+  const accounts = (clients.data ?? []).filter((client) => client.id.startsWith('user:'));
+  const known = accounts.filter((client) => !needle || client.name.toLocaleLowerCase('fr').includes(needle));
+  const files = (salonClients.data ?? []).filter((client) => !needle || client.name.toLocaleLowerCase('fr').includes(needle));
+  const shown = (mode === 'fiche' ? files : known).slice(0, 24);
   const closed = closedDayMessage(date, salon.data?.week);
   const free = (slots.data ?? []).filter((slot) => slot.available);
-  const selectedClient = clients.data?.find((client) => client.id === clientKey) ?? null;
-  const ready =
-    Boolean(serviceId && barberId && start != null) &&
-    (mode === 'appel' ? name.trim().length >= 2 : selectedClient != null);
+  const selectedClient = accounts.find((client) => client.id === clientKey) ?? null;
+  const selectedFile = salonClients.data?.find((client) => client.id === salonKey) ?? null;
+  const clientReady = mode === 'appel' ? name.trim().length >= 2 : mode === 'fiche' ? selectedFile != null : selectedClient != null;
+  const ready = Boolean(serviceId && barberId && start != null) && clientReady;
 
   function pickService(id: string) {
     hapticSelect();
@@ -110,11 +115,13 @@ export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId
       <SegmentedControl
         options={[
           { value: 'appel', label: 'Appel' },
-          { value: 'connu', label: 'Client du salon' },
+          { value: 'fiche', label: 'Fiche' },
+          { value: 'compte', label: 'Compte' },
         ]}
         value={mode}
         onChange={(next) => {
           setMode(next);
+          setQuery('');
           setStart(null);
         }}
       />
@@ -130,27 +137,50 @@ export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId
         />
       ) : (
         <View style={{ gap: theme.space[2] }}>
-          <Input label="Rechercher un client" value={query} onChangeText={setQuery} placeholder="Nom" autoComplete="off" />
+          <Input
+            label={mode === 'fiche' ? 'Rechercher une fiche' : 'Rechercher un compte'}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Nom"
+            autoComplete="off"
+          />
+          <Text variant="body-sm" color={theme.color.text.secondary}>
+            {mode === 'fiche'
+              ? 'Fiches ajoutées par le salon, sans compte.'
+              : 'Clients qui ont déjà un compte.'}
+          </Text>
           <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[2] }}>
-            {shown.map((client) => (
-              <Chip
-                key={client.id}
-                label={client.name}
-                selected={clientKey === client.id}
-                onPress={() => {
-                  hapticSelect();
-                  setClientKey(client.id);
-                  setName(client.name);
-                }}
-              />
-            ))}
+            {shown.map((client) => {
+              const selected = mode === 'fiche' ? salonKey === client.id : clientKey === client.id;
+              const phone = 'phone' in client && client.phone ? ` · ${client.phone}` : '';
+              return (
+                <Chip
+                  key={client.id}
+                  label={`${client.name}${phone}`}
+                  selected={selected}
+                  onPress={() => {
+                    hapticSelect();
+                    if (mode === 'fiche') {
+                      setSalonKey(client.id);
+                      setClientKey(null);
+                    } else {
+                      setClientKey(client.id);
+                      setSalonKey(null);
+                    }
+                    setName(client.name);
+                  }}
+                />
+              );
+            })}
           </View>
-          {clients.status === 'ready' && shown.length === 0 ? (
+          {(mode === 'fiche' ? salonClients.status : clients.status) === 'ready' && shown.length === 0 ? (
             <Text variant="body-sm" color={theme.color.text.secondary}>
-              Aucun client ne correspond. Passe par Appel pour noter son nom.
+              {mode === 'fiche'
+                ? 'Aucune fiche. Ajoute-la dans Clients, ou passe par Appel.'
+                : 'Aucun compte ne correspond. Passe par Appel pour noter son nom.'}
             </Text>
           ) : null}
-          {known.length > shown.length ? (
+          {(mode === 'fiche' ? files.length : known.length) > shown.length ? (
             <Text variant="caption" color={theme.color.text.muted}>
               Précise le nom pour voir les autres.
             </Text>
@@ -241,10 +271,12 @@ export function FeuilleNouveauRendezVous({ visible, initialDate, initialBarberId
           if (!serviceId || !barberId || start == null) {
             return;
           }
-          const linked = mode === 'connu' && selectedClient ? accountId(selectedClient.id) : null;
-          const label = mode === 'connu' && selectedClient ? selectedClient.name : name;
+          const linked = mode === 'compte' && selectedClient ? accountId(selectedClient.id) : null;
+          const fileId = mode === 'fiche' && selectedFile ? selectedFile.id : null;
+          const label = mode === 'fiche' && selectedFile ? selectedFile.name : mode === 'compte' && selectedClient ? selectedClient.name : name;
           onConfirm({
             clientId: linked,
+            salonClientId: fileId,
             clientName: label,
             serviceId,
             barberId,

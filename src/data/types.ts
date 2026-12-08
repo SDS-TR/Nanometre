@@ -124,9 +124,11 @@ export type CreateBookingInput = {
   promoCode?: string | null;
 };
 
-/** Rendez-vous saisi par le salon. `clientId` null : la personne n’a pas de compte. */
+/** Rendez-vous saisi par le salon. Un seul des deux identifiants, ou aucun (nom seul). */
 export type ManualBookingInput = {
   clientId: string | null;
+  /** Fiche `listSalonClients`, sans compte. */
+  salonClientId?: string | null;
   clientName: string;
   serviceId: string;
   barberId: string;
