@@ -48,7 +48,7 @@ import {
   type PaymentStatus,
 } from '../domain';
 import { maskClientName } from '../lib/privacy';
-import { auditEntry, createAdmin, defaultPromos, type BlockSlot, type LocalService, type StoredNotification } from './localAdmin';
+import { auditEntry, createAdmin, defaultPromos, type BlockSlot, type LocalService, type StoredNotification, type StoredSalonClient } from './localAdmin';
 import seed from './seed.normalized.json';
 import type { KeyValueStore } from './storage';
 import type {
@@ -109,6 +109,7 @@ type Delta = {
   serviceDetails?: { id: string; name: string; description: string; durationMinutes: number }[];
   priceHistory?: PriceChange[];
   salonWeek?: SalonDay[];
+  salonClients?: StoredSalonClient[];
 };
 
 type State = {
@@ -120,6 +121,7 @@ type State = {
   pendingMagicEmail: string | null;
   blocks: BlockSlot[];
   notes: Map<string, string>;
+  salonClients: StoredSalonClient[];
   promos: PromoCode[];
   openMinute: number;
   closeMinute: number;
@@ -178,6 +180,7 @@ function cloneSeed(rebase = 0): State {
     pendingMagicEmail: null,
     blocks: [],
     notes: new Map(),
+    salonClients: [],
     promos: defaultPromos().map((promo) => ({ ...promo, startsOn: rebaseIso(promo.startsOn, rebase), endsOn: rebaseIso(promo.endsOn, rebase) })),
     openMinute: seed.salon.openMinute,
     closeMinute: seed.salon.closeMinute,
@@ -405,6 +408,7 @@ function applyDelta(state: State, delta: Delta) {
   }
   state.blocks = delta.blocks ?? [];
   state.notes = new Map(delta.notes ?? []);
+  state.salonClients = delta.salonClients ?? [];
   if (delta.promos?.length) {
     state.promos = delta.promos;
   }
@@ -527,6 +531,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         .map((service) => ({ id: service.id, name: service.name, description: service.description, durationMinutes: service.durationMinutes })),
       priceHistory: state.priceHistory,
       salonWeek: state.salonWeek,
+      salonClients: state.salonClients,
     };
     await storage.setItem(STORAGE_KEY, JSON.stringify(delta));
   }
@@ -1164,6 +1169,14 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
     saveClientNote: async (clientId, note) => {
       await ready;
       await admin.saveClientNote(clientId, note);
+    },
+    addSalonClient: async (input) => {
+      await ready;
+      return admin.addSalonClient(input);
+    },
+    listSalonClients: async () => {
+      await ready;
+      return admin.listSalonClients();
     },
     listStaffReviews: async () => {
       await ready;

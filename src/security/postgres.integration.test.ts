@@ -1608,6 +1608,116 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       await restore();
     }
   });
+
+  it('ajoute un client sans compte, refuse le doublon et ferme la table au public', async () => {
+    const chairA = '20000000-0000-4000-8000-000000000091';
+    const chairB = '20000000-0000-4000-8000-000000000092';
+    const coiffeurA = '55555555-5555-4555-8555-555555555591';
+    const coiffeurB = '55555555-5555-4555-8555-555555555592';
+    await pool.query(
+      `insert into public.barbers (id, slug, full_name, short_name, specialty, bio, years, photo_path, sort_order)
+       values ($1, 'chaise-ajout-a', 'Chaise A', 'A', 'Coupe', 'Bio', 4, 'chaise-ajout-a', 90),
+              ($2, 'chaise-ajout-b', 'Chaise B', 'B', 'Coupe', 'Bio', 4, 'chaise-ajout-b', 91)`,
+      [chairA, chairB],
+    );
+    await insertUser(pool, coiffeurA, 'coiffeur.a.ajout@lenanometre.ca', 'Coiffeur A', 'coiffeur', chairA);
+    await insertUser(pool, coiffeurB, 'coiffeur.b.ajout@lenanometre.ca', 'Coiffeur B', 'coiffeur', chairB);
+
+    const add = `select public.admin_add_salon_client($1, $2, $3) as data`;
+    await expect(
+      withRole(pool, 'anon', {}, (client) => client.query(add, ['Camille Roy', '418 555-0177', null])),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) => client.query(add, ['Camille Roy', '418 555-0177', null])),
+    ).rejects.toThrow(/Accès refusé/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) => client.query(add, ['Camille Roy', '418 555-0177', null])),
+    ).rejects.toThrow(/Vérification renforcée requise/);
+
+    const created = await withRole(pool, 'authenticated', { sub: coiffeurA, aal: 'aal1' }, (client) =>
+      client.query<{ data: { id: string; name: string; phone: string | null; email: string | null } }>(add, ['  Camille   Roy ', '1 (418) 555-0177', '']),
+    );
+    expect(created.rows[0].data).toMatchObject({ name: 'Camille Roy', phone: '418 555-0177', email: null });
+    const camilleId = created.rows[0].data.id;
+
+    const byOwner = await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+      client.query<{ data: { id: string; email: string | null } }>(add, ['Louis Bergeron', null, 'Louis@Exemple.CA']),
+    );
+    expect(byOwner.rows[0].data.email).toBe('louis@exemple.ca');
+    const louisId = byOwner.rows[0].data.id;
+
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) => client.query(add, ['Autre', null, 'LOUIS@exemple.ca'])),
+    ).rejects.toThrow(/Un client a déjà ce courriel/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) => client.query(add, ['Alex', '418 555-0100', 'alex.gagnon@exemple.ca'])),
+    ).rejects.toThrow(/Un client a déjà ce courriel/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) => client.query(add, ['Sans contact', '   ', '  '])),
+    ).rejects.toThrow(/Indique un téléphone ou un courriel/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) => client.query(add, ['X', '418 555-0101', null])),
+    ).rejects.toThrow(/Indique le nom du client/);
+
+    const audit = await pool.query<{ detail: { name?: string } }>(
+      `select detail from public.audit_log where action = 'ajout_client' and entity_id = $1`,
+      [camilleId],
+    );
+    expect(audit.rows[0].detail).toEqual({ name: 'Camille Roy' });
+    expect(JSON.stringify(audit.rows[0].detail)).not.toContain('418');
+    expect(JSON.stringify(audit.rows[0].detail)).not.toContain('@');
+
+    const visibleToB = await withRole(pool, 'authenticated', { sub: coiffeurB }, (client) =>
+      client.query<{ data: { id: string }[] }>(`select public.admin_salon_clients() as data`),
+    );
+    expect(visibleToB.rows[0].data.map((row) => row.id)).toEqual([]);
+
+    const visibleToA = await withRole(pool, 'authenticated', { sub: coiffeurA }, (client) =>
+      client.query<{ data: { id: string; name: string; phone: string | null; email: string | null }[] }>(`select public.admin_salon_clients() as data`),
+    );
+    expect(visibleToA.rows[0].data).toEqual([{ id: camilleId, name: 'Camille Roy', phone: '418 555-0177', email: null }]);
+
+    const ownerList = await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+      client.query<{ data: { id: string }[] }>(`select public.admin_salon_clients() as data`),
+    );
+    const ownerIds = ownerList.rows[0].data.map((row) => row.id);
+    expect(ownerIds).toContain(camilleId);
+    expect(ownerIds).toContain(louisId);
+
+    const filesA = await withRole(pool, 'authenticated', { sub: coiffeurA }, (client) =>
+      client.query<{ data: { id: string; points: number | null; spentHtCents: number | null; phone: string | null }[] }>(
+        `select public.admin_clients() as data`,
+      ),
+    );
+    const camilleFile = filesA.rows[0].data.find((row) => row.id === `salon:${camilleId}`);
+    expect(camilleFile).toMatchObject({ phone: '418 555-0177', points: null, spentHtCents: null });
+    expect(filesA.rows[0].data.some((row) => row.id === `salon:${louisId}`)).toBe(false);
+
+    for (const name of ['admin_add_salon_client(text, text, text)', 'admin_salon_clients()']) {
+      const anon = await pool.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [`public.${name}`]);
+      const authn = await pool.query(`select has_function_privilege('authenticated', $1, 'execute') as ok`, [`public.${name}`]);
+      expect(anon.rows[0].ok).toBe(false);
+      expect(authn.rows[0].ok).toBe(true);
+    }
+    const keyFn = await pool.query(`select has_function_privilege('anon', 'public.client_file_key(uuid, uuid, uuid)', 'execute') as anon,
+                                            has_function_privilege('authenticated', 'public.client_file_key(uuid, uuid, uuid)', 'execute') as authn`);
+    expect(keyFn.rows[0]).toEqual({ anon: false, authn: false });
+    const table = await pool.query(
+      `select has_table_privilege('anon', 'public.salon_clients', 'select') as anon,
+              has_table_privilege('authenticated', 'public.salon_clients', 'select') as authn`,
+    );
+    expect(table.rows[0]).toEqual({ anon: false, authn: false });
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) => client.query(`select * from public.salon_clients`)),
+    ).rejects.toThrow(/permission denied/i);
+
+    const seen = await asStaff(pool, clientId, `select coalesce(array_agg(id::text), '{}') as ids from public.salon_clients`);
+    expect(seen.rows[0].ids).toEqual([]);
+    const own = await asStaff(pool, coiffeurA, `select coalesce(array_agg(id::text), '{}') as ids from public.salon_clients`);
+    expect(own.rows[0].ids).toEqual([camilleId]);
+    const all = await asStaff(pool, ownerId, `select coalesce(array_agg(id::text order by full_name), '{}') as ids from public.salon_clients`);
+    expect(all.rows[0].ids).toEqual([camilleId, louisId]);
+  });
 });
 
 async function insertUser(pool: pg.Pool, id: string, email: string, name: string, role: string, barber: string | null) {
@@ -1679,6 +1789,25 @@ async function insertBooking(
      values ($1, $2::public.payment_method, $3::public.payment_status, $4)`,
     [input.id, input.method, input.pay, input.total],
   );
+}
+
+/** Accorde la lecture le temps d'une transaction, pour vérifier la RLS, puis annule. */
+async function asStaff(pool: pg.Pool, sub: string, sql: string) {
+  const probe = await pool.connect();
+  try {
+    await probe.query('begin');
+    await probe.query('grant select on public.salon_clients to authenticated');
+    await probe.query(`select set_config('request.jwt.claim.sub', $1, true)`, [sub]);
+    await probe.query(`select set_config('request.jwt.claim.role', 'authenticated', true)`);
+    await probe.query(`select set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify({ aal: 'aal2', role: 'authenticated', sub }),
+    ]);
+    await probe.query('set local role authenticated');
+    return await probe.query<{ ids: string[] }>(sql);
+  } finally {
+    await probe.query('rollback');
+    probe.release();
+  }
 }
 
 async function withRole<T>(

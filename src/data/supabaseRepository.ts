@@ -397,6 +397,18 @@ export function createSupabaseRepository(
       const { error } = await supabase.rpc('admin_save_note', { p_client: clientId, p_note: note });
       fail(error);
     },
+    async addSalonClient(input) {
+      const created = await rows<{ id: string; name: string; phone: string | null; email: string | null }>(
+        supabase.rpc('admin_add_salon_client', {
+          p_name: input.name,
+          p_phone: input.phone ?? null,
+          p_email: input.email ?? null,
+        }),
+      );
+      emit();
+      return created;
+    },
+    listSalonClients: () => rows(supabase.rpc('admin_salon_clients')),
     listStaffReviews: () => rows(supabase.rpc('admin_reviews')),
     async moderateReview(reviewId, status) {
       const { error } = await supabase.rpc('admin_moderate_review', { p_id: reviewId, p_status: status });
