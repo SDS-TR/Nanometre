@@ -1,6 +1,6 @@
 # Le Nanomètre
 
-Application mobile du salon de barbier pour hommes, à Québec. Phase 1 : l’espace client, de la vitrine jusqu’à la réservation, en français (Québec), montants en dollars canadiens. Le client paie au salon.
+Application mobile du salon de barbier pour hommes, à Montréal. Phase 1 : l’espace client, de la vitrine jusqu’à la réservation, en français (Québec), montants en dollars canadiens. Le client paie au salon.
 
 Le thème sombre est le défaut. Le thème clair suit le réglage du profil. Toutes les couleurs, les espacements (grille de 4 px) et la typographie (Playfair Display SemiBold, Inter) viennent de `src/theme.ts`, lu par `useTheme`.
 
@@ -33,7 +33,7 @@ Si `npm install` s’arrête sur un conflit de dépendances, relancer avec `npm 
 
 Sans variable d’environnement, ou avec `EXPO_PUBLIC_DATA_SOURCE=local` dans `.env`, les données restent dans l’application : catalogue, rendez-vous de démonstration et comptes ci-dessous. Ne pas y coller de clé `service_role`. L’application n’a pas de secret de paiement.
 
-`EXPO_PUBLIC_SENTRY_DSN` vide : aucun envoi Sentry, et `Sentry.init` n’est pas appelé. Ne pas définir ce DSN avant l’EFVP décrite plus bas. `EXPO_PUBLIC_DEMO_DATE=1` n’agit qu’en développement (`__DEV__`) : l’espace équipe s’ouvre alors sur le 3 octobre 2026. Sinon, la date est celle du jour à Québec (`America/Toronto`).
+`EXPO_PUBLIC_SENTRY_DSN` vide : aucun envoi Sentry, et `Sentry.init` n’est pas appelé. Ne pas définir ce DSN avant l’EFVP décrite plus bas. `EXPO_PUBLIC_DEMO_DATE=1` n’agit qu’en développement (`__DEV__`) : l’espace équipe s’ouvre alors sur le 3 octobre 2026. Sinon, la date est celle du jour à Montréal (`America/Toronto`).
 
 | Compte | Courriel | Mot de passe | Rôle |
 | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ L’intégration continue (`.github/workflows/ci.yml`) lance `expo-doctor`, le c
 
 ## Données et identité
 
-Adresse de démonstration : 425, rue Saint-Vallier Ouest, Québec (Québec) G1K 1K8. Téléphone 418 555-0199. Fuseau `America/Toronto`. Numéros de TPS `123456789 RT0001` et de TVQ `1234567890 TQ0001` : ce sont des espaces réservés. La ville et le domaine du site sont à confirmer. Les deux se changent dans `src/domain/salonIdentity.ts` (`TODO à confirmer`). Le propriétaire les voit dans Gestion > Salon.
+Adresse confirmée : 8812, rue Hochelaga, Montréal (Québec) H1L 2M9. Téléphone 418 555-0199. Fuseau `America/Toronto`. Numéros de TPS `123456789 RT0001` et de TVQ `1234567890 TQ0001` : ce sont des espaces réservés. Le domaine du site reste à confirmer dans `src/domain/salonIdentity.ts` (`TODO à confirmer`). Le propriétaire voit l’adresse dans Gestion > Salon.
 
 Les photos dans `assets/photos` restent provisoires. L’accueil ne le dit plus : les remplacer par les photos du salon avant la soumission.
 

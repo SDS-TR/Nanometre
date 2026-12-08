@@ -21,18 +21,21 @@ import {
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 describe('identité du salon', () => {
-  it('garde la ville et le domaine à confirmer, sans autre valeur', () => {
+  it('fixe la ville confirmée et garde le domaine à confirmer', () => {
     const source = read('./salonIdentity.ts');
-    expect(source).toContain('TODO à confirmer : ville du salon');
+    expect(source).not.toContain('TODO à confirmer : ville');
     expect(source).toContain('TODO à confirmer : domaine du site');
-    expect(salonCityConfirmed).toBe(false);
+    expect(salonCityConfirmed).toBe(true);
     expect(salonDomainConfirmed).toBe(false);
-    expect(salonPendingNote()).toBe('La ville et le domaine du site sont à confirmer.');
-    expect(salonProfileCaption()).toBe(`${SALON_NAME} · prix en dollars canadiens`);
-    expect(SALON_CITY.length).toBeGreaterThan(0);
-    expect(SALON_DOMAIN.length).toBeGreaterThan(0);
+    expect(SALON_ADDRESS).toBe('8812, rue Hochelaga');
+    expect(SALON_CITY).toBe('Montréal (Québec) H1L 2M9');
+    expect(salonPendingNote()).toBe('Le domaine du site est à confirmer.');
+    expect(salonProfileCaption()).toBe(`${SALON_NAME} · Montréal · prix en dollars canadiens`);
+    expect(SALON_DOMAIN).toBe('lenanometre.ca');
     expect(salonAuthCallbackUrl()).toBe(`https://${SALON_DOMAIN}/auth/callback`);
     expect(salonContactEmail()).toBe(salonStaffEmail('karim'));
+    expect(source).not.toContain('Saint-Vallier');
+    expect(source).not.toContain('G1K 1K8');
   });
 
   it('aligne le catalogue, les liens et l’écran sur les mêmes constantes', () => {
@@ -72,6 +75,14 @@ describe('identité du salon', () => {
     expect(hosts).toContain(SALON_DOMAIN);
     expect(read('../../supabase/config.toml')).toContain(salonAuthCallbackUrl());
     expect(passkeyRpId).toBe(SALON_DOMAIN);
+
+    const migration = read('../../supabase/migrations/20261208120900_adresse_salon_montreal.sql');
+    expect(migration.toLowerCase()).not.toMatch(/\bdrop\b/);
+    expect(migration).toMatch(/update\s+public\.salon_settings/i);
+    expect(migration).toContain(SALON_ADDRESS);
+    expect(migration).toContain(SALON_CITY);
+    expect(migration).toContain('425, rue Saint-Vallier Ouest');
+    expect(migration).toContain('Québec (Québec) G1K 1K8');
   });
 
   it('prend l’adresse au dépôt et le site au domaine central', () => {
