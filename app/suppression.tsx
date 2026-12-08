@@ -6,9 +6,10 @@ import { Input } from '../src/components/Input';
 import { Screen } from '../src/components/Screen';
 import { Text } from '../src/components/Text';
 import { getRepository } from '../src/data';
+import { salonContactEmail } from '../src/domain';
 import { useTheme } from '../src/theme';
 
-const MAIL = 'karim@lenanometre.ca';
+const MAIL = salonContactEmail();
 
 export default function SuppressionScreen() {
   const theme = useTheme();

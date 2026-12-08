@@ -1,17 +1,17 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { Button } from '../../../../src/components/Button';
 import { Header } from '../../../../src/components/Header';
 import { Screen } from '../../../../src/components/Screen';
 import { SegmentedControl } from '../../../../src/components/SegmentedControl';
 import { LoadingBlock, StateMessage } from '../../../../src/components/StateView';
 import { Text } from '../../../../src/components/Text';
-import { friendlyError, salonWeekSummary } from '../../../../src/domain';
+import type { Salon } from '../../../../src/data/types';
+import { friendlyError, mapsSearchUri, phoneTelUri, salonContactFrom, salonWeekSummary } from '../../../../src/domain';
 import { useAsync } from '../../../../src/hooks/useAsync';
 import { useAppState } from '../../../../src/providers/AppState';
 import { useTheme } from '../../../../src/theme';
-import type { Salon } from '../../../../src/data/types';
 
 export default function SalonScreen() {
   const theme = useTheme();
@@ -38,6 +38,7 @@ export default function SalonScreen() {
       <Header back title="Salon" />
       <View style={{ padding: theme.space[4], gap: theme.space[4] }}>
         {salon.status === 'loading' && !salon.data ? <LoadingBlock /> : null}
+        {salon.data ? <CoordonneesSalon salon={salon.data} /> : null}
         <Text variant="label-sm">Horaires</Text>
         {salonWeekSummary(salon.data?.week).map((line) => (
           <Text key={line} variant="body-md">
@@ -81,5 +82,82 @@ export default function SalonScreen() {
         />
       </View>
     </Screen>
+  );
+}
+
+function CoordonneesSalon({ salon }: { salon: Salon }) {
+  const theme = useTheme();
+  const contact = salonContactFrom(salon);
+  const [error, setError] = useState<string | null>(null);
+
+  async function openExternal(buildUrl: () => string) {
+    try {
+      await Linking.openURL(buildUrl());
+      setError(null);
+    } catch (reason) {
+      setError(friendlyError(reason, 'Le lien ne s’ouvre pas sur cet appareil.'));
+    }
+  }
+
+  return (
+    <View accessibilityLabel="Coordonnées du salon" style={{ gap: theme.space[2] }}>
+      <Text variant="label-sm" accessibilityRole="header">
+        Coordonnées
+      </Text>
+      <Text variant="body-md">{contact.name}</Text>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`Itinéraire vers ${contact.address}, ${contact.city}`}
+        onPress={() => void openExternal(() => mapsSearchUri(contact.address, contact.city))}
+        style={{ minHeight: theme.touchTarget.min, justifyContent: 'center' }}
+      >
+        <Text variant="body-md" color={theme.color.accent.default} style={{ textDecorationLine: 'underline' }}>
+          {contact.address}
+        </Text>
+        <Text variant="body-sm" color={theme.color.text.secondary}>
+          {contact.city}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`Appeler le salon au ${contact.phone}`}
+        onPress={() => void openExternal(() => phoneTelUri(contact.phone))}
+        style={{ minHeight: theme.touchTarget.min, justifyContent: 'center' }}
+      >
+        <Text variant="body-md" color={theme.color.accent.default} style={{ textDecorationLine: 'underline' }}>
+          {contact.phone}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`Écrire au salon à ${contact.email}`}
+        onPress={() => void openExternal(() => `mailto:${contact.email}`)}
+        style={{ minHeight: theme.touchTarget.min, justifyContent: 'center' }}
+      >
+        <Text variant="body-md" color={theme.color.accent.default} style={{ textDecorationLine: 'underline' }}>
+          {contact.email}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`Ouvrir le site ${contact.domain}`}
+        onPress={() => void openExternal(() => contact.site)}
+        style={{ minHeight: theme.touchTarget.min, justifyContent: 'center' }}
+      >
+        <Text variant="body-md" color={theme.color.accent.default} style={{ textDecorationLine: 'underline' }}>
+          {contact.domain}
+        </Text>
+      </Pressable>
+      {contact.pendingNote ? (
+        <Text variant="body-sm" color={theme.color.text.secondary} accessibilityRole="text">
+          {contact.pendingNote}
+        </Text>
+      ) : null}
+      {error ? (
+        <Text variant="body-sm" color={theme.color.error.default} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
+    </View>
   );
 }

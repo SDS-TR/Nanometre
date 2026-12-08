@@ -12,6 +12,9 @@ describe('matrice des droits', () => {
     expect(can('client', 'agenda')).toBe(false);
     expect(() => assertCan('coiffeur', 'refund')).toThrow(AccessDeniedError);
     expect(() => assertCan('coiffeur', 'refund')).toThrow('Accès refusé');
+    expect(can('coiffeur', 'settings')).toBe(false);
+    expect(() => assertCan('coiffeur', 'settings')).toThrow('Accès refusé');
+    expect(can('proprietaire', 'settings')).toBe(true);
   });
 
   it('enferme le coiffeur sur sa chaise', () => {

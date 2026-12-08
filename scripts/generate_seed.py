@@ -9,12 +9,27 @@ supabase/seed.catalogue.sql (salon, sans comptes) et supabase/seed.demo.sql
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ADMIN = json.loads((ROOT / "data" / "admin_data.json").read_text())
+
+
+def load_salon_identity() -> dict[str, str]:
+    """Lit les constantes de src/domain/salonIdentity.ts. Ville et domaine : TODO à confirmer."""
+    source = (ROOT / "src" / "domain" / "salonIdentity.ts").read_text(encoding="utf-8")
+    found = dict(re.findall(r"^export const (SALON_[A-Z_]+) = '([^']*)';", source, flags=re.MULTILINE))
+    required = ["SALON_NAME", "SALON_TAGLINE", "SALON_ADDRESS", "SALON_CITY", "SALON_PHONE", "SALON_DOMAIN"]
+    missing = [key for key in required if not found.get(key)]
+    if missing:
+        raise SystemExit(f"salonIdentity.ts : constantes manquantes {missing}")
+    return found
+
+
+IDENTITY = load_salon_identity()
 
 NS = uuid.UUID("40000000-0000-4000-8000-000000000000")
 
@@ -194,7 +209,7 @@ USERS = [
     },
     {
         "id": KARIM_USER,
-        "email": "karim@lenanometre.ca",
+        "email": f"karim@{IDENTITY['SALON_DOMAIN']}",
         "password": "nanometre",
         "fullName": "Karim B.",
         "role": "proprietaire",
@@ -203,7 +218,7 @@ USERS = [
     },
     {
         "id": JULIEN_USER,
-        "email": "julien.morel@lenanometre.ca",
+        "email": f"julien.morel@{IDENTITY['SALON_DOMAIN']}",
         "password": "nanometre",
         "fullName": "Julien Morel",
         "role": "coiffeur",
@@ -440,17 +455,17 @@ for code, promo in ADMIN["promos"].items():
 
 seed = {
     "salon": {
-        "name": "Le Nanomètre",
-        "tagline": "Barbier pour hommes",
-        "address": "425, rue Saint-Vallier Ouest",
-        "city": "Québec (Québec) G1K 1K8",
+        "name": IDENTITY["SALON_NAME"],
+        "tagline": IDENTITY["SALON_TAGLINE"],
+        "address": IDENTITY["SALON_ADDRESS"],
+        "city": IDENTITY["SALON_CITY"],
         "timezone": "America/Toronto",
         "openMinute": 540,
         "closeMinute": 1140,
         "gstNumber": "123456789 RT0001",
         "qstNumber": "1234567890 TQ0001",
         "taxNumbersPlaceholder": True,
-        "phone": "418 555-0199",
+        "phone": IDENTITY["SALON_PHONE"],
     },
     "users": USERS,
     "barbers": BARBERS,
@@ -479,7 +494,23 @@ def sql_uuid(value: str | None) -> str:
 lines = [
     "-- Généré par scripts/generate_seed.py — ne pas éditer à la main.",
     "insert into public.salon_settings (id, name, tagline, address, city, timezone, open_minute, close_minute, gst_number, qst_number, phone, tax_numbers_placeholder)",
-    "values (1, 'Le Nanomètre', 'Barbier pour hommes', '425, rue Saint-Vallier Ouest', 'Québec (Québec) G1K 1K8', 'America/Toronto', 540, 1140, '123456789 RT0001', '1234567890 TQ0001', '418 555-0199', true)",
+    "values (1, "
+    + ", ".join(
+        [
+            q(IDENTITY["SALON_NAME"]),
+            q(IDENTITY["SALON_TAGLINE"]),
+            q(IDENTITY["SALON_ADDRESS"]),
+            q(IDENTITY["SALON_CITY"]),
+            "'America/Toronto'",
+            "540",
+            "1140",
+            "'123456789 RT0001'",
+            "'1234567890 TQ0001'",
+            q(IDENTITY["SALON_PHONE"]),
+            "true",
+        ]
+    )
+    + ")",
     "on conflict (id) do update set name = excluded.name;",
     "",
 ]
@@ -564,6 +595,7 @@ lines.append("")
 catalogue = [
     "-- Catalogue du salon. Aucun profil, aucun rendez-vous, aucun mot de passe.",
     "-- C'est le seul seed applicable à un projet hébergé, et encore : de préférence à la main.",
+    "-- Ville et domaine : TODO à confirmer (src/domain/salonIdentity.ts).",
     "",
 ] + lines
 

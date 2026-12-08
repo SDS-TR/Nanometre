@@ -15,7 +15,7 @@ const links = [
   { href: '/admin/gestion/promos', title: 'Codes promo', subtitle: 'Pourcentage ou montant' },
   { href: '/admin/gestion/equipe', title: 'Équipe', subtitle: 'Inviter, rôle, désactiver' },
   { href: '/admin/gestion/horaires', title: 'Horaires du salon', subtitle: 'Jours ouverts et heures, jour par jour' },
-  { href: '/admin/gestion/salon', title: 'Salon', subtitle: 'Annulation sur place' },
+  { href: '/admin/gestion/salon', title: 'Salon', subtitle: 'Adresse, téléphone et annulation' },
 ] as const;
 
 export default function GestionScreen() {

@@ -81,7 +81,7 @@ describe('invitation équipe', () => {
     expect(source).toContain("from('audit_log')");
     expect(source).toContain('inviteAck()');
     expect(source).toContain('active: false');
-    expect(source).toContain('https://lenanometre.ca/auth/callback');
+    expect(source).toContain('salonAuthCallbackUrl()');
     expect(source).toContain('Vérification renforcée requise');
     // E-1 : l’aal2 vaut pour tous les rôles, pas seulement pour un propriétaire invité.
     expect(source).toContain("if (accessLevel(authorization) !== 'aal2')");
