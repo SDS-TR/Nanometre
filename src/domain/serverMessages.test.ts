@@ -113,6 +113,7 @@ describe('N-3 : liste blanche des messages serveur', () => {
       'src/domain/moveSlot.ts',
       'src/domain/reschedule.ts',
       'src/domain/adminForms.ts',
+      'src/domain/salonClient.ts',
     ];
     const messages = files.flatMap(thrownMessages);
     expect(messages.length).toBeGreaterThan(30);
