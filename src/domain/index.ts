@@ -28,3 +28,4 @@ export * from './closedDay';
 export * from './salonWeek';
 export * from './salonIdentity';
 export * from './salonClient';
+export * from './suppressionCompte';

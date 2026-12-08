@@ -8,6 +8,7 @@ import {
   SALON_DOMAIN,
   SALON_NAME,
   SALON_PHONE,
+  SALON_PRIVACY_EMAIL,
   salonAuthCallbackUrl,
   salonCityConfirmed,
   salonContactEmail,
@@ -36,6 +37,8 @@ describe('identité du salon', () => {
     expect(salonContactEmail()).toBe(salonStaffEmail('karim'));
     expect(source).not.toContain('Saint-Vallier');
     expect(source).not.toContain('G1K 1K8');
+    expect(SALON_PRIVACY_EMAIL).toBe('carpananometre@gmail.com');
+    expect(SALON_PRIVACY_EMAIL).not.toBe(salonContactEmail());
   });
 
   it('aligne le catalogue, les liens et l’écran sur les mêmes constantes', () => {
