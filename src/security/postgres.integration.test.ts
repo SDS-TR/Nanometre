@@ -198,6 +198,136 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     expect(gone.rows[0].n).toBe(0);
   });
 
+  it('ne laisse noter qu’une visite honorée, une seule fois, et seulement la sienne', async () => {
+    const honored = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31';
+    const direct = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32';
+    const upcoming = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa33';
+    const foreign = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa34';
+    for (const id of [honored, direct, upcoming, foreign]) {
+      await pool.query(`delete from public.bookings where id = $1`, [id]);
+    }
+    await insertBooking(pool, { id: honored, clientId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -80 });
+    await insertBooking(pool, { id: direct, clientId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -100 });
+    await insertBooking(pool, { id: upcoming, clientId, method: 'sur_place', status: 'confirme', pay: 'a_encaisser', total: 4024, price: 3500, offsetHours: 40 });
+    await insertBooking(pool, { id: foreign, clientId: ownerId, method: 'sur_place', status: 'honore', pay: 'paye', total: 4024, price: 3500, offsetHours: -120 });
+
+    const privileges = await pool.query<{ ins: boolean; sel: boolean; upd: boolean; anon: boolean }>(
+      `select
+         has_table_privilege('authenticated', 'public.reviews', 'INSERT') as ins,
+         has_table_privilege('authenticated', 'public.reviews', 'SELECT') as sel,
+         has_table_privilege('authenticated', 'public.reviews', 'UPDATE') as upd,
+         has_table_privilege('anon', 'public.reviews', 'INSERT') as anon`,
+    );
+    expect(privileges.rows[0]).toEqual({ ins: true, sel: false, upd: false, anon: false });
+    const anonCall = await pool.query<{ ok: boolean }>(
+      `select has_function_privilege('anon', 'public.submit_review(uuid, int, text)', 'execute') as ok`,
+    );
+    expect(anonCall.rows[0].ok).toBe(false);
+
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 5, 'Trop tôt')`, [upcoming]),
+      ),
+    ).rejects.toThrow(/coupe honorée/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 5, 'Pas le mien')`, [foreign]),
+      ),
+    ).rejects.toThrow(/coupe honorée/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: ownerId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 4, 'Pas le mien')`, [honored]),
+      ),
+    ).rejects.toThrow(/coupe honorée/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 0, 'Note')`, [honored]),
+      ),
+    ).rejects.toThrow(/entre 1 et 5/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 5, $2)`, [honored, 'a'.repeat(601)]),
+      ),
+    ).rejects.toThrow(/600 caractères/);
+
+    const created = await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+      client.query<{ id: string }>(`select public.submit_review($1::uuid, 5, '  Très bien  ') as id`, [honored]),
+    );
+    const reviewId = created.rows[0].id;
+    const stored = await pool.query<{ body: string; status: string; client_id: string }>(
+      `select body, status::text as status, client_id from public.reviews where id = $1`,
+      [reviewId],
+    );
+    expect(stored.rows[0]).toEqual({ body: 'Très bien', status: 'en_attente', client_id: clientId });
+    const mine = await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+      client.query<{ data: { id: string; reviewed: boolean; reviewStars: number | null }[] }>(`select public.my_bookings() as data`),
+    );
+    expect(mine.rows[0].data.find((booking) => booking?.id === honored)).toMatchObject({ reviewed: true, reviewStars: 5 });
+    expect(mine.rows[0].data.find((booking) => booking?.id === upcoming)).toMatchObject({ reviewed: false, reviewStars: null });
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 4, 'Encore')`, [honored]),
+      ),
+    ).rejects.toThrow(/déjà noté/);
+
+    const hidden = await withRole(pool, 'anon', {}, (client) =>
+      client.query<{ data: { id: string }[] }>(`select public.visible_reviews($1::uuid) as data`, [barberId]),
+    );
+    expect(hidden.rows[0].data.some((review) => review.id === reviewId)).toBe(false);
+    const staff = await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) =>
+      client.query<{ data: { id: string; status: string; stars: number }[] }>(`select public.admin_reviews() as data`),
+    );
+    expect(staff.rows[0].data.find((review) => review.id === reviewId)).toMatchObject({ status: 'en_attente', stars: 5 });
+
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(
+          `insert into public.reviews (booking_id, client_id, barber_id, service_id, client_name, stars, body, status)
+           values ($1, $2, $3, $4, 'Alex Gagnon', 5, 'Publié trop tôt', 'publie')`,
+          [direct, clientId, barberId, serviceId],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security|politique/i);
+    await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+      client.query(
+        `insert into public.reviews (booking_id, client_id, barber_id, service_id, client_name, stars, body, status)
+         values ($1, $2, $3, $4, 'Alex Gagnon', 4, 'Depuis la table', 'en_attente')`,
+        [direct, clientId, barberId, serviceId],
+      ),
+    );
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.submit_review($1::uuid, 3, 'Déjà inséré')`, [direct]),
+      ),
+    ).rejects.toThrow(/déjà noté/);
+    await expect(
+      withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`update public.reviews set status = 'publie' where booking_id = $1`, [direct]),
+      ),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      withRole(pool, 'anon', {}, (client) =>
+        client.query(
+          `insert into public.reviews (booking_id, client_id, barber_id, service_id, client_name, stars, body, status)
+           values ($1, $2, $3, $4, 'Alex Gagnon', 5, 'Anonyme', 'en_attente')`,
+          [foreign, clientId, barberId, serviceId],
+        ),
+      ),
+    ).rejects.toThrow(/permission denied/i);
+
+    await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+      client.query(`select public.admin_moderate_review($1::uuid, 'publie')`, [reviewId]),
+    );
+    const visible = await withRole(pool, 'anon', {}, (client) =>
+      client.query<{ data: { id: string; status: string; clientName: string }[] }>(`select public.visible_reviews($1::uuid) as data`, [barberId]),
+    );
+    expect(visible.rows[0].data.find((review) => review.id === reviewId)).toMatchObject({
+      status: 'publie',
+      clientName: 'Alex G.',
+    });
+    await pool.query(`delete from public.reviews where booking_id = any($1::uuid[])`, [[honored, direct, upcoming, foreign]]);
+  });
+
   it('laisse un ancien paiement en ligne à régler au salon', async () => {
     const bookingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8';
     await pool.query(`delete from public.bookings where id = $1`, [bookingId]);

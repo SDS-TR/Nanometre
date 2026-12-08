@@ -59,6 +59,8 @@ export type Review = {
   body: string;
   status: 'en_attente' | 'publie' | 'masque';
   date: string;
+  /** Rendez-vous noté. Absent pour les avis de démonstration sans visite liée. */
+  bookingId?: string | null;
 };
 
 export type SessionUser = {
@@ -109,6 +111,9 @@ export type BookingView = BookingRecord & {
   serviceName: string;
   barberPhoto: string;
   servicePhoto: string;
+  /** Vrai seulement pour le client du rendez-vous, une fois l’avis enregistré. */
+  reviewed?: boolean;
+  reviewStars?: number | null;
 };
 
 export type SlotView = {

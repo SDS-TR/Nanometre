@@ -4,6 +4,7 @@ import { useTheme } from '../theme';
 import type { BookingView } from '../data/types';
 import { Badge } from './Badge';
 import { Button } from './Button';
+import { RatingStars } from './RatingStars';
 import { Text } from './Text';
 
 const labels = {
@@ -20,12 +21,14 @@ export function CarteRendezVous({
   onPay,
   onReschedule,
   rescheduleHint,
+  onReview,
 }: {
   booking: BookingView;
   onCancel?: () => void;
   onPay?: () => void;
   onReschedule?: () => void;
   rescheduleHint?: string;
+  onReview?: () => void;
 }) {
   const theme = useTheme();
   const badge = booking.paymentStatus === 'a_encaisser' && booking.status === 'confirme'
@@ -82,6 +85,17 @@ export function CarteRendezVous({
           onPress={onReschedule}
           accessibilityLabel={`Modifier le rendez-vous du ${formatLongDate(booking.date)}, ${booking.serviceName}`}
         />
+      ) : null}
+      {booking.reviewed ? (
+        <View style={{ gap: theme.space[1] }}>
+          <Text variant="body-sm" color={theme.color.text.secondary}>
+            Tu as noté cette visite.
+          </Text>
+          <RatingStars value={booking.reviewStars ?? 0} label="Ta note" />
+        </View>
+      ) : null}
+      {booking.status === 'honore' && !booking.reviewed && onReview ? (
+        <Button label="Noter la visite" onPress={onReview} accessibilityLabel={`Noter la visite du ${formatLongDate(booking.date)}`} />
       ) : null}
       {quote.allowed && onCancel ? <Button label="Annuler" variant="secondary" fullWidth onPress={onCancel} /> : null}
       {booking.status === 'en_attente_paiement' && onPay ? <Button label="Confirmer au salon" onPress={onPay} /> : null}

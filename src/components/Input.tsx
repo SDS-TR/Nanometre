@@ -18,6 +18,8 @@ type Props = {
   onSubmitEditing?: () => void;
   disabled?: boolean;
   accessibilityHint?: string;
+  multiline?: boolean;
+  maxLength?: number;
 };
 
 export function Input({
@@ -35,6 +37,8 @@ export function Input({
   onSubmitEditing,
   disabled = false,
   accessibilityHint,
+  multiline = false,
+  maxLength,
 }: Props) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
@@ -53,18 +57,23 @@ export function Input({
         secureTextEntry={secureTextEntry}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
-        autoCorrect={false}
         autoComplete={autoComplete}
         textContentType={textContentType}
         returnKeyType={returnKeyType}
         onSubmitEditing={onSubmitEditing}
         editable={!disabled}
+        multiline={multiline}
+        maxLength={maxLength}
+        numberOfLines={multiline ? 4 : undefined}
+        textAlignVertical={multiline ? 'top' : 'center'}
+        autoCorrect={multiline}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         style={{
-          minHeight: theme.controlHeight.md,
+          minHeight: multiline ? 120 : theme.controlHeight.md,
           borderRadius: theme.radius.md,
           paddingHorizontal: theme.space[4],
+          paddingVertical: multiline ? theme.space[3] : 0,
           backgroundColor: disabled ? theme.color.bg.sunken : theme.color.bg.elevated,
           color: disabled ? theme.color.text.muted : theme.color.text.primary,
           borderWidth: focused ? 2 : 1,
