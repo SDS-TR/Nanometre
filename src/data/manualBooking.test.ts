@@ -205,7 +205,7 @@ describe('ajout manuel depuis l’agenda', () => {
 });
 
 describe('migration rendez-vous manuel', () => {
-  const sql = readFileSync(new URL('../../supabase/migrations/20261208120000_rendez_vous_manuel.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../../supabase/migrations/20261208120300_rendez_vous_manuel.sql', import.meta.url), 'utf8');
 
   it('contrôle le rôle, le paiement au salon et le journal côté serveur', () => {
     expect(sql).toContain("perform public.assert_owner('bookManual')");
