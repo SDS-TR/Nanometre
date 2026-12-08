@@ -18,6 +18,8 @@ import {
   periodBounds,
   quotePromo,
   scopeBarber,
+  clientFileKey,
+  normalizeSalonClient,
   zonedDateTime,
   ARCHIVED_CHAIR_MESSAGE,
   INVALID_WEEKDAY_MESSAGE,
@@ -41,6 +43,8 @@ import type {
   BookingView,
   ClientFile,
   DashboardView,
+  SalonClient,
+  SalonClientInput,
   NotificationView,
   PaymentLine,
   PromoView,
@@ -66,10 +70,19 @@ export type LocalService = Service & { active?: boolean };
 
 export type CatalogBarber = { id: string; fullName: string; shortName: string; active: boolean };
 
+export type StoredSalonClient = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  createdBy: string;
+};
+
 export type AdminState = {
   sessionUserId: string | null;
   users: Account[];
   bookings: BookingRecord[];
+  salonClients: StoredSalonClient[];
   blocks: BlockSlot[];
   notes: Map<string, string>;
   promos: PromoCode[];
@@ -133,6 +146,24 @@ export function createAdmin(input: {
       detail,
       at: new Date().toISOString(),
     });
+  }
+
+  function emailTaken(email: string): boolean {
+    return (
+      state.users.some((item) => item.email.toLowerCase() === email) ||
+      state.salonClients.some((item) => item.email === email)
+    );
+  }
+
+  /** Propriétaire : toutes les fiches. Coiffeur : les siennes, ou celles d'un rendez-vous sur sa chaise. */
+  function salonVisible(client: StoredSalonClient, user: Account, barberId: string | null): boolean {
+    if (!barberId) {
+      return true;
+    }
+    return (
+      client.createdBy === user.id ||
+      state.bookings.some((booking) => booking.salonClientId === client.id && booking.barberId === barberId)
+    );
   }
 
   function moneyVisible(role: Account['role']): boolean {
@@ -493,20 +524,23 @@ export function createAdmin(input: {
         if (barberId && booking.barberId !== barberId) {
           continue;
         }
-        const key = booking.clientId ? `user:${booking.clientId}` : `guest:${booking.id}`;
+        const key = clientFileKey({ salonClientId: booking.salonClientId, clientId: booking.clientId, bookingId: booking.id });
         groups.set(key, [...(groups.get(key) ?? []), booking]);
       }
-      return [...groups.entries()].map(([id, rows]) => {
+      const files = [...groups.entries()].map(([id, rows]) => {
+        const salon = state.salonClients.find((item) => `salon:${item.id}` === id);
         const loyalty = rows[0].clientId ? state.loyalty.get(rows[0].clientId) : undefined;
         const honored = rows.filter((booking) => booking.status === 'honore');
         return {
           id,
-          name: rows[0].clientName,
+          name: salon?.name ?? rows[0].clientName,
           visits: honored.length,
           note: state.notes.get(id) ?? '',
           points: showMoney ? (loyalty?.points ?? null) : null,
           stamps: showMoney ? (loyalty?.stamps ?? null) : null,
           spentHtCents: showMoney ? honored.reduce((sum, booking) => sum + booking.priceCents, 0) : null,
+          phone: salon?.phone ?? null,
+          email: salon?.email ?? null,
           history: rows
             .slice()
             .sort((a, b) => b.date.localeCompare(a.date))
@@ -520,20 +554,75 @@ export function createAdmin(input: {
             })),
         };
       });
+      for (const client of state.salonClients) {
+        const id = `salon:${client.id}`;
+        if (groups.has(id) || !salonVisible(client, user, barberId)) {
+          continue;
+        }
+        files.push({
+          id,
+          name: client.name,
+          visits: 0,
+          note: state.notes.get(id) ?? '',
+          points: null,
+          stamps: null,
+          spentHtCents: null,
+          phone: client.phone,
+          email: client.email,
+          history: [],
+        });
+      }
+      files.sort((a, b) => a.name.localeCompare(b.name, 'fr') || a.id.localeCompare(b.id));
+      return files;
     },
     async saveClientNote(clientId: string, note: string) {
       const user = actor();
       assertCan(user.role, 'clients');
       if (user.role === 'coiffeur') {
-        const known = state.bookings.some(
-          (booking) => (booking.clientId ? `user:${booking.clientId}` : `guest:${booking.id}`) === clientId && booking.barberId === user.barberId,
+        const barberId = user.barberId;
+        const knownBooking = state.bookings.some(
+          (booking) =>
+            clientFileKey({ salonClientId: booking.salonClientId, clientId: booking.clientId, bookingId: booking.id }) === clientId &&
+            booking.barberId === barberId,
         );
-        if (!known) {
+        const salon = state.salonClients.find((item) => `salon:${item.id}` === clientId);
+        if (!knownBooking && !(salon && salonVisible(salon, user, barberId))) {
           throw new AccessDeniedError();
         }
       }
       state.notes.set(clientId, note.trim());
       emit();
+    },
+    async addSalonClient(input: SalonClientInput): Promise<SalonClient> {
+      const user = actor();
+      assertCan(user.role, 'clients');
+      if (user.role === 'coiffeur') {
+        scopeBarber(user.role, user.barberId, null);
+      }
+      const value = normalizeSalonClient(input);
+      if (value.email && emailTaken(value.email)) {
+        throw new Error('Un client a déjà ce courriel.');
+      }
+      const created: StoredSalonClient = {
+        id: crypto.randomUUID(),
+        name: value.name,
+        phone: value.phone,
+        email: value.email,
+        createdBy: user.id,
+      };
+      state.salonClients.push(created);
+      audit('ajout_client', created.name);
+      emit();
+      return { id: created.id, name: created.name, phone: created.phone, email: created.email };
+    },
+    async listSalonClients(): Promise<SalonClient[]> {
+      const user = actor();
+      assertCan(user.role, 'clients');
+      const barberId = user.role === 'coiffeur' ? scopeBarber(user.role, user.barberId, null) : null;
+      return state.salonClients
+        .filter((client) => salonVisible(client, user, barberId))
+        .map((client) => ({ id: client.id, name: client.name, phone: client.phone, email: client.email }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr') || a.id.localeCompare(b.id));
     },
     async listStaffReviews(): Promise<Review[]> {
       const user = actor();

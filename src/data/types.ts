@@ -92,6 +92,8 @@ export type BookingRecord = {
   feeQstCents: number;
   feeHtCents: number;
   loyaltyRedeemed: boolean;
+  /** Fiche sans compte (`salon_clients`). Un rendez-vous saisi à la main peut la renseigner. */
+  salonClientId?: string | null;
   promoCode?: string | null;
   discountCents?: number;
   feeOwingCents?: number;
@@ -175,6 +177,10 @@ export interface Repository {
   refundFee(bookingId: string): Promise<void>;
   listClients(): Promise<ClientFile[]>;
   saveClientNote(clientId: string, note: string): Promise<void>;
+  /** Personnel : ajoute un client sans compte. `id` peut servir à un rendez-vous saisi à la main. */
+  addSalonClient(input: SalonClientInput): Promise<SalonClient>;
+  /** Personnel : fiches sans compte visibles pour cette personne. */
+  listSalonClients(): Promise<SalonClient[]>;
   listStaffReviews(): Promise<Review[]>;
   moderateReview(reviewId: string, status: Review['status']): Promise<void>;
   listPromos(): Promise<PromoView[]>;
@@ -296,7 +302,24 @@ export type ClientFile = {
   points: number | null;
   stamps: number | null;
   spentHtCents: number | null;
+  /** Présents pour une fiche ajoutée par le salon, sans compte. */
+  phone?: string | null;
+  email?: string | null;
   history: { id?: string; date: string; serviceName: string; barberName: string; priceLabel: string | null; status: string }[];
+};
+
+/** Client sans compte. `id` est l'identifiant de la fiche, sans le préfixe `salon:` du dossier. */
+export type SalonClient = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+};
+
+export type SalonClientInput = {
+  name: string;
+  phone?: string | null;
+  email?: string | null;
 };
 
 export type PromoView = {
