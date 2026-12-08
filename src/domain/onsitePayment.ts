@@ -6,7 +6,7 @@ export const ONSITE_TENDERS = ['especes', 'carte'] as const;
 
 export type OnsiteTender = (typeof ONSITE_TENDERS)[number];
 
-export type LedgerState = 'paye' | 'impaye' | 'rembourse' | 'annule';
+export type LedgerState = 'paye' | 'impaye' | 'rembourse' | 'annule' | 'en_cours';
 
 export type LedgerFilter = 'tous' | 'impaye' | 'paye' | 'rembourse';
 
@@ -15,6 +15,7 @@ const LEDGER: Record<LedgerState, { label: string; tone: 'success' | 'warning' |
   impaye: { label: 'Impayé', tone: 'warning' },
   rembourse: { label: 'Remboursé', tone: 'info' },
   annule: { label: 'Annulé', tone: 'neutral' },
+  en_cours: { label: 'Remboursement en cours', tone: 'warning' },
 };
 
 /** KAN-48 : payé, impayé ou remboursé. Une annulation sans encaissement reste « Annulé ». */
@@ -22,7 +23,10 @@ export function ledgerState(status: PaymentStatus): { state: LedgerState; label:
   if (status === 'paye') {
     return { state: 'paye', ...LEDGER.paye };
   }
-  if (status === 'rembourse' || status === 'rembourse_partiel' || status === 'remboursement_en_cours') {
+  if (status === 'remboursement_en_cours') {
+    return { state: 'en_cours', ...LEDGER.en_cours };
+  }
+  if (status === 'rembourse' || status === 'rembourse_partiel') {
     return { state: 'rembourse', ...LEDGER.rembourse };
   }
   if (status === 'echoue') {

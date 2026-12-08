@@ -1487,6 +1487,15 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       const journal = await pool.query(`select action, detail from public.audit_log where entity_id = $1 and action = 'paiement_salon'`, [paidId]);
       expect(journal.rows[0].action).toBe('paiement_salon');
       expect(journal.rows[0].detail).toMatchObject({ tender: 'especes', amountCents: 4024 });
+      await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.cancel_booking($1::uuid)`, [paidId]),
+      );
+      const kept = await pool.query<{ status: string; pay: string }>(
+        `select b.status::text as status, p.status::text as pay
+         from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
+        [paidId],
+      );
+      expect(kept.rows[0]).toEqual({ status: 'annule', pay: 'paye' });
       await expect(
         withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
           client.query(`select public.admin_record_onsite_payment($1::uuid, 'carte', 4024)`, [paidId]),

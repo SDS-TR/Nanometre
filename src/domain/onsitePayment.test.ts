@@ -28,6 +28,8 @@ describe('paiement noté au salon', () => {
     expect(ledgerState('en_attente').label).toBe('Impayé');
     expect(ledgerState('rembourse').label).toBe('Remboursé');
     expect(ledgerState('rembourse_partiel').label).toBe('Remboursé');
+    expect(ledgerState('remboursement_en_cours').label).toBe('Remboursement en cours');
+    expect(matchesLedgerFilter('remboursement_en_cours', 'rembourse')).toBe(false);
     expect(ledgerState('echoue').label).toBe('Annulé');
     expect(matchesLedgerFilter('echoue', 'impaye')).toBe(false);
     expect(matchesLedgerFilter('a_encaisser', 'impaye')).toBe(true);
@@ -95,6 +97,7 @@ describe('paiement noté au salon', () => {
         { status: 'a_encaisser', amountCents: 4024, feeCents: 0, refundedCents: 0 },
         { status: 'rembourse', amountCents: 2874, feeCents: 0, refundedCents: 2874 },
         { status: 'echoue', amountCents: 1000, feeCents: 0, refundedCents: 0 },
+        { status: 'remboursement_en_cours', amountCents: 500, feeCents: 0, refundedCents: 0 },
       ]),
     ).toEqual({ collectedCents: 6324, unpaidCents: 4024, refundedCents: 2874, feesCents: 0 });
   });
@@ -110,5 +113,8 @@ describe('paiement noté au salon', () => {
     expect(migration.toLowerCase()).not.toContain('stripe');
     expect(migration).toContain('Un ancien paiement en ligne ne se note pas ici.');
     expect(migration).not.toContain('create type public.payment_method');
+    const keep = readFileSync(new URL('../../supabase/migrations/20261208120710_conserver_paiement_note.sql', import.meta.url), 'utf8');
+    expect(keep.match(/v_paid := p\.status = 'paye'/g)).toHaveLength(2);
+    expect(keep).not.toContain("payment_method = 'en_ligne' and p.status = 'paye'");
   });
 });
