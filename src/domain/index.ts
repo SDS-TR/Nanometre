@@ -14,6 +14,7 @@ export * from './dashboard';
 export * from './draftPatch';
 export * from './moveSlot';
 export * from './reschedule';
+export * from './manualBooking';
 export * from './adminShell';
 export * from './teamDate';
 export * from './adminForms';

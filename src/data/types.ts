@@ -126,6 +126,19 @@ export type CreateBookingInput = {
   promoCode?: string | null;
 };
 
+/** Rendez-vous saisi par le salon. Un seul des deux identifiants, ou aucun (nom seul). */
+export type ManualBookingInput = {
+  clientId: string | null;
+  /** Fiche `listSalonClients`, sans compte. */
+  salonClientId?: string | null;
+  clientName: string;
+  serviceId: string;
+  barberId: string;
+  date: string;
+  startMinute: number;
+  now?: Date;
+};
+
 export type LoyaltyView = LoyaltyState & { cutsPerReward: number };
 
 export interface Repository {
@@ -156,6 +169,8 @@ export interface Repository {
   getMyBookings(): Promise<BookingView[]>;
   getBooking(id: string): Promise<BookingView>;
   createBooking(input: CreateBookingInput): Promise<BookingView>;
+  /** Propriétaire : ajoute un rendez-vous (appel, passage). Toujours payable au salon. */
+  createManualBooking(input: ManualBookingInput): Promise<{ id: string }>;
   confirmOnSite(bookingId: string): Promise<BookingView>;
   abandonCheckout(bookingId: string): Promise<void>;
   cancelBooking(bookingId: string, now?: Date): Promise<BookingView>;
@@ -283,6 +298,8 @@ export type AgendaEntry = {
   canHonor: boolean;
   canMove: boolean;
   canCancel: boolean;
+  /** Confirmé et encore à encaisser au comptoir. Absent tant que la migration n’est pas appliquée. */
+  payAtSalon?: boolean;
 };
 
 export type PaymentLine = {

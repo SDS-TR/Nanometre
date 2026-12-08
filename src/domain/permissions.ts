@@ -6,6 +6,7 @@ export type StaffAction =
   | 'agenda'
   | 'block'
   | 'move'
+  | 'bookManual'
   | 'cancelClient'
   | 'clients'
   | 'loyalty'

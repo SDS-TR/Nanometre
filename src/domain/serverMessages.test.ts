@@ -112,6 +112,7 @@ describe('N-3 : liste blanche des messages serveur', () => {
       'src/domain/salonHours.ts',
       'src/domain/moveSlot.ts',
       'src/domain/reschedule.ts',
+      'src/domain/manualBooking.ts',
       'src/domain/adminForms.ts',
       'src/domain/salonClient.ts',
     ];

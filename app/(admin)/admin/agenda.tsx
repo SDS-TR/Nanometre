@@ -6,6 +6,7 @@ import { BottomSheet } from '../../../src/components/BottomSheet';
 import { Button } from '../../../src/components/Button';
 import { Chip } from '../../../src/components/Chip';
 import { FeuilleBlocage } from '../../../src/components/FeuilleBlocage';
+import { FeuilleNouveauRendezVous, manualBookingError } from '../../../src/components/FeuilleNouveauRendezVous';
 import { Header } from '../../../src/components/Header';
 import { Screen } from '../../../src/components/Screen';
 import { SelecteurDate } from '../../../src/components/SelecteurDate';
@@ -30,6 +31,8 @@ export default function AgendaScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [blockOpen, setBlockOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [blockBarber, setBlockBarber] = useState<string | null>(null);
   const [blockError, setBlockError] = useState<string | null>(null);
   const [moving, setMoving] = useState<AgendaEntry | null>(null);
@@ -74,7 +77,7 @@ export default function AgendaScreen() {
       <View style={{ padding: theme.space[4], gap: theme.space[4] }}>
         {!owner ? (
           <Text variant="body-sm" color={theme.color.text.secondary}>
-            Ton agenda. Tu peux bloquer tes heures. Déplacer ou annuler un client, c’est le propriétaire.
+            Ton agenda. Tu peux bloquer tes heures. Ajouter, déplacer ou annuler un rendez-vous, c’est le propriétaire.
           </Text>
         ) : null}
         <SelecteurDate date={date} onChange={setDate} onToday={() => setDate(zonedParts(new Date()).isoDate)} />
@@ -85,6 +88,15 @@ export default function AgendaScreen() {
               <Chip key={barber.id} label={barber.shortName} selected={barberId === barber.id} onPress={() => setBarberId(barber.id)} />
             ))}
           </View>
+        ) : null}
+        {owner ? (
+          <Button
+            label="Nouveau rendez-vous"
+            onPress={() => {
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+          />
         ) : null}
         <Button label="Bloquer un créneau" variant="secondary" onPress={() => { setBlockError(null); setBlockBarber(barberId); setBlockOpen(true); }} />
         {error ? <Text variant="body-sm" color={theme.color.error.default}>{error}</Text> : null}
@@ -149,6 +161,26 @@ export default function AgendaScreen() {
           </Text>
         ) : null}
       </View>
+      <FeuilleNouveauRendezVous
+        visible={createOpen}
+        initialDate={date}
+        initialBarberId={barberId}
+        error={createError}
+        loading={busyId != null}
+        onClose={() => setCreateOpen(false)}
+        onConfirm={(input) => {
+          void run(async () => {
+            try {
+              await repo.createManualBooking(input);
+              setCreateOpen(false);
+              setDate(input.date);
+              toast({ message: 'Rendez-vous ajouté. À payer au salon.', tone: 'success' });
+            } catch (reason) {
+              setCreateError(manualBookingError(reason));
+            }
+          });
+        }}
+      />
       <FeuilleBlocage
         visible={blockOpen}
         openMinute={dayHours?.openMinute ?? 0}
