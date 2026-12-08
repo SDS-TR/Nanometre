@@ -1,4 +1,4 @@
-import type { DashboardPeriod, SalonDay, ReassignResult, LoyaltyState, PaymentMethod, PaymentStatus, BookingLifecycle, NewBarberInput, NewServiceInput } from '../domain';
+import type { DashboardPeriod, SalonDay, ReassignResult, LoyaltyState, PaymentMethod, PaymentStatus, BookingLifecycle, NewBarberInput, NewServiceInput, OnsiteTender } from '../domain';
 
 export type Role = 'client' | 'coiffeur' | 'proprietaire';
 
@@ -96,6 +96,8 @@ export type BookingRecord = {
   discountCents?: number;
   feeOwingCents?: number;
   createdAt?: string;
+  /** Espèces ou carte, une fois le paiement noté au salon. */
+  tender?: OnsiteTender | null;
 };
 
 export type BookingView = BookingRecord & {
@@ -172,6 +174,8 @@ export interface Repository {
   honorBooking(bookingId: string): Promise<void>;
   cancelClientBooking(bookingId: string): Promise<void>;
   listPayments(input: { from: string; to: string }): Promise<PaymentLine[]>;
+  /** Propriétaire : note qu’un rendez-vous a été payé au salon, espèces ou carte, pour le montant dû. */
+  recordOnsitePayment(input: { bookingId: string; tender: OnsiteTender; amountCents: number }): Promise<void>;
   refundFee(bookingId: string): Promise<void>;
   listClients(): Promise<ClientFile[]>;
   saveClientNote(clientId: string, note: string): Promise<void>;
@@ -282,6 +286,8 @@ export type PaymentLine = {
   label: string;
   method: PaymentMethod;
   status: PaymentStatus;
+  bookingStatus: BookingLifecycle;
+  tender: OnsiteTender | null;
   amountCents: number;
   feeCents: number;
   refundedCents: number;

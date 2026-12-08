@@ -1153,6 +1153,10 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       await ready;
       return admin.listPayments(input.from, input.to);
     },
+    async recordOnsitePayment(input) {
+      await ready;
+      await admin.recordOnsitePayment(input.bookingId, input.tender, input.amountCents);
+    },
     async refundFee(bookingId) {
       await ready;
       await admin.refundFee(bookingId);
