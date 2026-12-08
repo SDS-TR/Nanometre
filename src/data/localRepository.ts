@@ -1,5 +1,6 @@
 import {
   computeLineTaxes,
+  courrielCompteValide,
   CUTS_PER_REWARD,
   emptyLoyalty,
   generateSlots,
@@ -663,7 +664,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
     },
     async requestAccountDeletion(email: string) {
       const trimmed = email.trim();
-      if (!trimmed.includes('@')) {
+      if (!courrielCompteValide(trimmed)) {
         throw new Error('Courriel invalide.');
       }
     },
