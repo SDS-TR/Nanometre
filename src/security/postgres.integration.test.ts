@@ -1409,6 +1409,48 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
     }
   });
+
+  it('fixe search_path sur les taxes et l’occupation sans changer les résultats', async () => {
+    const config = await pool.query<{ sig: string; cfg: string | null }>(
+      `select p.oid::regprocedure::text as sig, array_to_string(p.proconfig, ' ') as cfg
+       from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('line_taxes', 'occupancy_minutes')
+       order by 1`,
+    );
+    expect(config.rows.map((row) => row.sig)).toEqual(['line_taxes(integer)', 'occupancy_minutes(integer)']);
+    for (const fn of config.rows) {
+      expect(fn.cfg, fn.sig).toMatch(/search_path=""/);
+    }
+
+    const taxes = await pool.query<{ cents: number; gst_cents: number; qst_cents: number; total_cents: number }>(
+      `select v.cents, t.gst_cents, t.qst_cents, t.total_cents
+       from (values (5500), (3500), (4000), (2500), (4500), (0)) as v(cents)
+       cross join lateral public.line_taxes(v.cents) as t`,
+    );
+    expect(taxes.rows).toEqual([
+      { cents: 5500, gst_cents: 275, qst_cents: 549, total_cents: 6324 },
+      { cents: 3500, gst_cents: 175, qst_cents: 349, total_cents: 4024 },
+      { cents: 4000, gst_cents: 200, qst_cents: 399, total_cents: 4599 },
+      { cents: 2500, gst_cents: 125, qst_cents: 249, total_cents: 2874 },
+      { cents: 4500, gst_cents: 225, qst_cents: 449, total_cents: 5174 },
+      { cents: 0, gst_cents: 0, qst_cents: 0, total_cents: 0 },
+    ]);
+
+    const occupancy = await pool.query<{ duration: number; minutes: number }>(
+      `select duration, public.occupancy_minutes(duration) as minutes
+       from (values (1), (15), (20), (30), (45), (60)) as v(duration)
+       order by duration`,
+    );
+    expect(occupancy.rows).toEqual([
+      { duration: 1, minutes: 15 },
+      { duration: 15, minutes: 15 },
+      { duration: 20, minutes: 30 },
+      { duration: 30, minutes: 30 },
+      { duration: 45, minutes: 45 },
+      { duration: 60, minutes: 60 },
+    ]);
+  });
 });
 
 async function insertUser(pool: pg.Pool, id: string, email: string, name: string, role: string, barber: string | null) {
