@@ -99,6 +99,12 @@ export const KNOWN_MESSAGES: readonly string[] = [
   'La fin doit suivre le début.',
   'L’heure de fin doit suivre l’heure de début.',
   'Le salon est fermé ce jour-là.',
+  'La date de fin doit suivre la date de début.',
+  'Cette période est trop longue (366 jours au plus).',
+  'Cette période est déjà passée.',
+  'Cette période chevauche une fermeture déjà notée.',
+  'La raison est trop longue (120 caractères au plus).',
+  'Fermeture introuvable.',
   'Ce coiffeur ne travaille pas ce jour-là.',
   'Créneau invalide.',
   'Ce créneau est déjà passé.',
@@ -170,6 +176,7 @@ export const KNOWN_TEMPLATES: readonly string[] = [
   '« % » n’est faite par aucun coiffeur actif. Choisis au moins un coiffeur, puis réactive-la.',
   'Ces rendez-vous sortent des nouvelles heures : %.',
   'Ces rendez-vous à venir sortent des nouvelles heures (%). Identifiants : %.',
+  'Ces rendez-vous à venir tombent pendant la fermeture (%). Identifiants : %.',
 ];
 
 const MAX_LENGTH = 400;

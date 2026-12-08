@@ -14,7 +14,7 @@ const links = [
   { href: '/admin/gestion/clients', title: 'Clients', subtitle: 'Notes, historique, fidélité' },
   { href: '/admin/gestion/promos', title: 'Codes promo', subtitle: 'Pourcentage ou montant' },
   { href: '/admin/gestion/equipe', title: 'Équipe', subtitle: 'Inviter, rôle, désactiver' },
-  { href: '/admin/gestion/horaires', title: 'Horaires du salon', subtitle: 'Jours ouverts et heures, jour par jour' },
+  { href: '/admin/gestion/horaires', title: 'Horaires du salon', subtitle: 'Semaine, vacances et jours fermés' },
   { href: '/admin/gestion/salon', title: 'Salon', subtitle: 'Adresse, téléphone et annulation' },
 ] as const;
 

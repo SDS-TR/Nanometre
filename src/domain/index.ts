@@ -25,6 +25,7 @@ export * from './catalogue';
 export * from './serverMessages';
 export * from './demoClock';
 export * from './closedDay';
+export * from './salonClosure';
 export * from './salonWeek';
 export * from './salonIdentity';
 export * from './salonClient';

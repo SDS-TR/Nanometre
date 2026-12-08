@@ -9,7 +9,7 @@ import { SelecteurDeCreneaux } from '../../src/components/SelecteurDeCreneaux';
 import { LoadingBlock, StateMessage } from '../../src/components/StateView';
 import { Text } from '../../src/components/Text';
 import type { SlotView } from '../../src/data/types';
-import { BOOKING_STEP_TOTAL, dayHoursLabel, isOpenWeekday, salonDayHours, upcomingDates, weekdayOfIso } from '../../src/domain';
+import { BOOKING_STEP_TOTAL, bookableDates, dayHoursLabel, salonDayHours, weekdayOfIso } from '../../src/domain';
 import { useAsync } from '../../src/hooks/useAsync';
 import { useDraft } from '../../src/providers/BookingDraft';
 import { useTheme } from '../../src/theme';
@@ -21,7 +21,8 @@ export default function CreneauScreen() {
   // Horaires du salon : seuls les jours ouverts par le propriétaire sont proposés.
   const salon = useAsync((repo) => repo.getSalon(), []);
   const week = salon.data?.week;
-  const dates = useMemo(() => upcomingDates(new Date(), 12, (weekday) => isOpenWeekday(weekday, week)), [week]);
+  const closures = salon.data?.closures;
+  const dates = useMemo(() => bookableDates(new Date(), 12, week, closures), [week, closures]);
   const [picked, setPicked] = useState<string | undefined>(draft.date);
   const date = picked && dates.includes(picked) ? picked : dates[0];
   const setDate = setPicked;
@@ -73,6 +74,8 @@ export default function CreneauScreen() {
       </View>
       {!serviceId || !draft.barberId ? (
         <StateMessage title="Parcours incomplet" body="Reviens choisir la prestation et le coiffeur." actionLabel="Recommencer" onAction={() => router.replace('/reserver/prestation')} />
+      ) : dates.length === 0 ? (
+        <StateMessage title="Salon fermé" body="Aucun jour ouvert à réserver pour l’instant. Les vacances et les jours fermés n’offrent pas de créneau." />
       ) : query.status === 'error' ? (
         <StateMessage title="Créneaux indisponibles" body={query.error ?? ''} actionLabel="Réessayer" onAction={query.reload} />
       ) : query.status === 'loading' ? (
