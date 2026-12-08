@@ -1,5 +1,6 @@
 -- Catalogue du salon. Aucun profil, aucun rendez-vous, aucun mot de passe.
 -- C'est le seul seed applicable à un projet hébergé, et encore : de préférence à la main.
+-- Ville et domaine : TODO à confirmer (src/domain/salonIdentity.ts).
 
 -- Généré par scripts/generate_seed.py — ne pas éditer à la main.
 insert into public.salon_settings (id, name, tagline, address, city, timezone, open_minute, close_minute, gst_number, qst_number, phone, tax_numbers_placeholder)

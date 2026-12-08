@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { SALON_ADDRESS, SALON_CITY, SALON_NAME, SALON_PHONE, weekdayOfIso, zonedParts } from '../domain';
 import { createLocalRepository } from './localRepository';
 import { memoryStore } from './storage';
-import { weekdayOfIso, zonedParts } from '../domain';
 
 function nextWeekday(weekday: number): string {
   const [year, month, day] = zonedParts(new Date()).isoDate.split('-').map(Number);
@@ -41,6 +41,27 @@ describe('droits équipe', () => {
     expect(clients.length).toBeGreaterThan(0);
     expect(clients.every((client) => client.points == null && client.spentHtCents == null)).toBe(true);
     expect(clients.every((client) => client.history.every((row) => row.priceLabel == null))).toBe(true);
+  });
+
+  it('refuse au coiffeur de modifier les réglages du salon', async () => {
+    const data = await repo();
+    const before = await data.getSalon();
+    expect(before).toMatchObject({
+      name: SALON_NAME,
+      address: SALON_ADDRESS,
+      city: SALON_CITY,
+      phone: SALON_PHONE,
+      onsiteLatePolicy: 'aucun',
+      openMinute: 540,
+    });
+    await data.signIn('julien.morel@lenanometre.ca', 'nanometre');
+    await expect(
+      data.updateSalonSettings({ openMinute: 600, closeMinute: 1080, onsiteLatePolicy: 'a_la_prochaine' }),
+    ).rejects.toThrow('Accès refusé');
+    const after = await data.getSalon();
+    expect(after.onsiteLatePolicy).toBe('aucun');
+    expect(after.openMinute).toBe(540);
+    expect(after.closeMinute).toBe(before.closeMinute);
   });
 
   it('laisse le propriétaire voir les montants et protège le dernier propriétaire', async () => {

@@ -1,3 +1,4 @@
+import { salonAuthCallbackUrl } from '../../../src/domain/salonIdentity.ts';
 import {
   handleInviteRequest,
   INVITE_LIMIT_MESSAGE,
@@ -44,7 +45,7 @@ function fakeRuntime(
       calls.audits += 1;
       return Promise.resolve({ ok: true });
     },
-    redirectTo: 'https://lenanometre.ca/auth/callback',
+    redirectTo: salonAuthCallbackUrl(),
     logError: (event, detail) => {
       calls.logs.push(JSON.stringify({ event, ...detail }));
     },

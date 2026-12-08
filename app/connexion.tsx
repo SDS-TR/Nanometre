@@ -6,6 +6,7 @@ import { Header } from '../src/components/Header';
 import { Input } from '../src/components/Input';
 import { Screen } from '../src/components/Screen';
 import { Text } from '../src/components/Text';
+import { salonStaffEmail } from '../src/domain';
 import { demoLoginPrefill } from '../src/lib/demoAuth';
 import { safeNext } from '../src/lib/safeNext';
 import { useAppState } from '../src/providers/AppState';
@@ -13,8 +14,8 @@ import { useTheme } from '../src/theme';
 
 const demos = [
   ['Alex Gagnon', 'alex.gagnon@exemple.ca'],
-  ['Karim, propriétaire', 'karim@lenanometre.ca'],
-  ['Julien, coiffeur', 'julien.morel@lenanometre.ca'],
+  ['Karim, propriétaire', salonStaffEmail('karim')],
+  ['Julien, coiffeur', salonStaffEmail('julien.morel')],
 ] as const;
 
 export default function ConnexionScreen() {

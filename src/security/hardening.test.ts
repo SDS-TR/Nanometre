@@ -4,7 +4,7 @@ import { accessLevel, planTeamInvite } from '../../supabase/functions/invite-tea
 import { createLocalRepository } from '../data/localRepository';
 import { decryptSession, encryptSession } from '../data/sessionCrypto';
 import { memoryStore } from '../data/storage';
-import { scopeBarber } from '../domain';
+import { SALON_DOMAIN, scopeBarber } from '../domain';
 import { demoLoginPrefill } from '../lib/demoAuth';
 import { passkeyPhases, passkeyRpId, passkeysAvailable } from '../lib/passkey';
 import { cronAuthorized } from '../lib/payments';
@@ -105,7 +105,7 @@ describe('durcissement', () => {
       'Choisis la chaise de ce coiffeur.',
     );
     expect(passkeysAvailable).toBe(false);
-    expect(passkeyRpId).toBe('lenanometre.ca');
+    expect(passkeyRpId).toBe(SALON_DOMAIN);
     expect(passkeyPhases).toEqual(['A', 'B', 'C']);
     expect(maskClientName('Alex Gagnon')).toBe('Alex G.');
     const token = ['e30', btoa(JSON.stringify({ aal: 'aal2' })), 'sig'].join('.');
