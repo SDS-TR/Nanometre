@@ -111,6 +111,7 @@ describe('N-3 : liste blanche des messages serveur', () => {
       'src/domain/promo.ts',
       'src/domain/salonHours.ts',
       'src/domain/moveSlot.ts',
+      'src/domain/reschedule.ts',
       'src/domain/adminForms.ts',
     ];
     const messages = files.flatMap(thrownMessages);
