@@ -551,6 +551,25 @@ export function createSupabaseRepository(
       const salon = await rows<Salon[]>(supabase.rpc('salon_public'));
       return salon[0];
     },
+    async addSalonClosure({ startsOn, endsOn, reason, force }) {
+      const { error } = await supabase.rpc('admin_add_salon_closure', {
+        p_start: startsOn,
+        p_end: endsOn,
+        p_reason: reason,
+        p_force: Boolean(force),
+      });
+      fail(error);
+      emit();
+      const salon = await rows<Salon[]>(supabase.rpc('salon_public'));
+      return salon[0];
+    },
+    async removeSalonClosure(closureId) {
+      const { error } = await supabase.rpc('admin_remove_salon_closure', { p_id: closureId });
+      fail(error);
+      emit();
+      const salon = await rows<Salon[]>(supabase.rpc('salon_public'));
+      return salon[0];
+    },
     async updateServiceDetails(input) {
       const { error } = await supabase.rpc('admin_update_service_details', {
         p_service: input.serviceId,

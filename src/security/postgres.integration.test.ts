@@ -1979,6 +1979,156 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     const all = await asStaff(pool, ownerId, `select coalesce(array_agg(id::text order by full_name), '{}') as ids from public.salon_clients`);
     expect(all.rows[0].ids).toEqual([camilleId, louisId]);
   });
+
+  it('ferme une date ou une période, refuse les réservations, et rouvre au retrait', async () => {
+    const owner = <T,>(sql: string, params: unknown[] = []) =>
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) => client.query<T & pg.QueryResultRow>(sql, params));
+    const ownerAal1 = (sql: string, params: unknown[] = []) =>
+      withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) => client.query(sql, params));
+    const asClient = <T,>(sql: string, params: unknown[] = []) =>
+      withRole(pool, 'authenticated', { sub: clientId, aal: 'aal1' }, (client) => client.query<T & pg.QueryResultRow>(sql, params));
+    const date = addDays(upcoming(3), 14);
+    const week = JSON.stringify([0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, openMinute: 0, closeMinute: 1440 })));
+    await pool.query(
+      `update public.bookings set status = 'annule', cancelled_at = now()
+       where client_id = $1 and starts_at > now() and status in ('confirme', 'en_attente_paiement')`,
+      [clientId],
+    );
+    await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
+    await owner(`select public.admin_set_salon_hours($1::jsonb, false)`, [week]);
+
+    const add = `select public.admin_add_salon_closure($1::date, $2::date, $3, $4) as id`;
+    await expect(ownerAal1(add, [date, date, 'Congé', false])).rejects.toThrow(/Vérification renforcée requise/);
+    await expect(asClient(add, [date, date, 'Congé', false])).rejects.toThrow(/Accès refusé/);
+    await expect(owner(add, [addDays(date, 2), date, 'Congé', false])).rejects.toThrow(/date de fin doit suivre/);
+    await expect(owner(add, ['2020-01-01', '2020-01-02', '', false])).rejects.toThrow(/déjà passée/);
+    await expect(owner(add, [date, addDays(date, 366), 'Congé', false])).rejects.toThrow(/trop longue/);
+
+    const closureId = (await owner<{ id: string }>(add, [date, date, 'Vacances', false])).rows[0].id;
+    const published = await withRole(pool, 'anon', {}, (client) =>
+      client.query<{ data: { closures: { id: string; startsOn: string; endsOn: string; reason: string }[] }[] }>(`select public.salon_public() as data`),
+    );
+    expect(published.rows[0].data[0].closures).toContainEqual({ id: closureId, startsOn: date, endsOn: date, reason: 'Vacances' });
+    const hidden = await withRole(pool, 'anon', {}, (client) =>
+      client.query<{ data: unknown[] }>(`select public.list_slots($1::uuid, $2::date, $3::uuid) as data`, [serviceId, date, barberId]),
+    );
+    expect(hidden.rows[0].data).toEqual([]);
+    const refused = await asClient<{ data: { ok: boolean; error?: string } }>(
+      `select public.create_booking($1::uuid, $2::uuid, $3::date, 600, 'sur_place'::public.payment_method, false, null) as data`,
+      [serviceId, barberId, date],
+    );
+    expect(refused.rows[0].data).toEqual({ ok: false, error: 'Le salon est fermé ce jour-là.' });
+    await expect(
+      pool.query(
+        `insert into public.bookings (
+           client_id, client_name, barber_id, service_id, starts_at, ends_at, duration_minutes,
+           price_cents, gst_cents, qst_cents, total_cents, payment_method, status
+         ) values (
+           $1, 'Alex Gagnon', $2, $3,
+           ($4::date + time '10:00') at time zone 'America/Toronto',
+           ($4::date + time '10:30') at time zone 'America/Toronto',
+           30, 3500, 0, 0, 3500, 'sur_place', 'confirme'
+         )`,
+        [clientId, barberId, serviceId, date],
+      ),
+    ).rejects.toThrow(/fermé ce jour-là/);
+    await expect(owner(add, [date, addDays(date, 1), 'Double', false])).rejects.toThrow(/chevauche/);
+    await expect(owner(`select public.admin_remove_salon_closure($1::uuid)`, ['00000000-0000-4000-8000-000000000099'])).rejects.toThrow(/Fermeture introuvable/);
+
+    await owner(`select public.admin_remove_salon_closure($1::uuid)`, [closureId]);
+    const reopened = await withRole(pool, 'anon', {}, (client) =>
+      client.query<{ data: { startMinute: number; available: boolean }[] }>(`select public.list_slots($1::uuid, $2::date, $3::uuid) as data`, [serviceId, date, barberId]),
+    );
+    expect(reopened.rows[0].data.some((slot) => slot.available)).toBe(true);
+    await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
+    const booked = await asClient<{ data: { ok: boolean; id?: string; error?: string } }>(
+      `select public.create_booking($1::uuid, $2::uuid, $3::date, 600, 'sur_place'::public.payment_method, false, null) as data`,
+      [serviceId, barberId, date],
+    );
+    expect(booked.rows[0].data.ok).toBe(true);
+    const bookingId = booked.rows[0].data.id!;
+    await expect(owner(add, [date, addDays(date, 1), 'Vacances', false])).rejects.toThrow(
+      new RegExp(`tombent pendant la fermeture \\(1\\).*${bookingId}`),
+    );
+    const forced = (await owner<{ id: string }>(add, [date, addDays(date, 1), 'Vacances', true])).rows[0].id;
+    const kept = await pool.query<{ status: string }>(`select status::text as status from public.bookings where id = $1`, [bookingId]);
+    expect(kept.rows[0].status).toBe('confirme');
+    await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
+    const stillClosed = await asClient<{ data: { ok: boolean; error?: string } }>(
+      `select public.create_booking($1::uuid, $2::uuid, $3::date, 630, 'sur_place'::public.payment_method, false, null) as data`,
+      [serviceId, barberId, addDays(date, 1)],
+    );
+    expect(stillClosed.rows[0].data).toMatchObject({ ok: false, error: 'Le salon est fermé ce jour-là.' });
+    await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, 720)`, [bookingId, addDays(date, 1)])).rejects.toThrow(/fermé ce jour-là/);
+    const hiddenExcept = await asClient<{ data: unknown[] }>(
+      `select public.list_slots($1::uuid, $2::date, $3::uuid, $4::uuid) as data`,
+      [serviceId, date, barberId, bookingId],
+    );
+    expect(hiddenExcept.rows[0].data).toEqual([]);
+    await expect(owner(`select public.admin_move($1::uuid, $2::date, 630)`, [bookingId, date])).rejects.toThrow(/fermé ce jour-là/);
+    const minute = await pool.query<{ start: number }>(
+      `select (extract(hour from starts_at at time zone 'America/Toronto') * 60
+        + extract(minute from starts_at at time zone 'America/Toronto'))::int as start
+       from public.bookings where id = $1`,
+      [bookingId],
+    );
+    expect(minute.rows[0].start).toBe(600);
+
+    const later = addDays(date, 21);
+    const closing = await openSession(pool, { sub: ownerId, aal: 'aal2' });
+    const racing = await openSession(pool, { sub: clientId, aal: 'aal1' });
+    try {
+      await closing.query(add, [later, later, 'Congé', false]);
+      const pending = racing.query<{ data: { ok: boolean; error?: string } }>(
+        `select public.create_booking($1::uuid, $2::uuid, $3::date, 600, 'sur_place'::public.payment_method, false, null) as data`,
+        [serviceId, barberId, later],
+      );
+      await sleep(300);
+      await closing.query('commit');
+      expect((await pending).rows[0].data).toMatchObject({ ok: false, error: 'Le salon est fermé ce jour-là.' });
+      await racing.query('rollback');
+    } finally {
+      closing.release();
+      racing.release();
+    }
+
+    await owner(`select public.admin_remove_salon_closure($1::uuid)`, [forced]);
+    await pool.query(`update public.bookings set status = 'annule', cancelled_at = now() where id = $1`, [bookingId]);
+    const blockId = (
+      await owner<{ id: string }>(`select public.admin_block($1::uuid, $2::date, 600, 660, 'Pause') as id`, [barberId, date])
+    ).rows[0].id;
+    const closures = await pool.query<{ n: number }>(
+      `select count(*)::int as n from public.salon_closures
+       where daterange(starts_on, ends_on, '[]') @> $1::date`,
+      [date],
+    );
+    expect(closures.rows[0].n).toBe(0);
+    const mixed = await withRole(pool, 'anon', {}, (client) =>
+      client.query<{ data: { startMinute: number; available: boolean }[] }>(`select public.list_slots($1::uuid, $2::date, $3::uuid) as data`, [serviceId, date, barberId]),
+    );
+    expect(mixed.rows[0].data.find((slot) => slot.startMinute === 600)?.available).toBe(false);
+    expect(mixed.rows[0].data.some((slot) => slot.available)).toBe(true);
+    await owner(`select public.admin_unblock($1::uuid)`, [blockId]);
+
+    const locked = await pool.query<{ relrowsecurity: boolean }>(`select relrowsecurity from pg_class where oid = 'public.salon_closures'::regclass`);
+    expect(locked.rows[0].relrowsecurity).toBe(true);
+    await expect(withRole(pool, 'anon', {}, (client) => client.query(`select * from public.salon_closures`))).rejects.toThrow(/permission denied/i);
+    for (const signature of ['public.admin_add_salon_closure(date,date,text,boolean)', 'public.admin_remove_salon_closure(uuid)']) {
+      const allowed = await pool.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [signature]);
+      expect(allowed.rows[0].ok).toBe(false);
+    }
+    const config = await pool.query<{ proname: string; cfg: string }>(
+      `select p.proname, array_to_string(p.proconfig, ' ') as cfg
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in (
+         'admin_add_salon_closure', 'admin_remove_salon_closure', 'salon_date_closed', 'lock_salon_closures', 'reject_booking_on_salon_closure'
+       )`,
+    );
+    expect(config.rows).toHaveLength(5);
+    for (const fn of config.rows) {
+      expect(fn.cfg, fn.proname).toMatch(/search_path=""/);
+    }
+  });
 });
 
 async function insertUser(pool: pg.Pool, id: string, email: string, name: string, role: string, barber: string | null) {

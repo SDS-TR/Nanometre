@@ -1,4 +1,4 @@
-import type { DashboardPeriod, SalonDay, ReassignResult, LoyaltyState, PaymentMethod, PaymentStatus, BookingLifecycle, NewBarberInput, NewServiceInput, OnsiteTender } from '../domain';
+import type { DashboardPeriod, SalonClosure, SalonDay, ReassignResult, LoyaltyState, PaymentMethod, PaymentStatus, BookingLifecycle, NewBarberInput, NewServiceInput, OnsiteTender } from '../domain';
 
 export type Role = 'client' | 'coiffeur' | 'proprietaire';
 
@@ -17,6 +17,8 @@ export type Salon = {
   onsiteLatePolicy: 'aucun' | 'a_la_prochaine';
   /** Horaires jour par jour (Gestion > Horaires). Absent sur un serveur sans la migration du 12 octobre. */
   week?: SalonDay[];
+  /** Vacances et jours fermés à la date. Absent tant que la migration n’est pas appliquée. */
+  closures?: SalonClosure[];
   /** Plancher publié par le serveur. Absent tant que la migration n’est pas appliquée. */
   minAppVersion?: string | null;
 };
@@ -212,6 +214,13 @@ export interface Repository {
   updateService(input: { serviceId: string; priceCents: number }): Promise<void>;
   /** Propriétaire : jours ouverts et heures du salon. `force` passe outre les rendez-vous hors des nouvelles heures. */
   setSalonHours(input: { week: SalonDay[]; force?: boolean }): Promise<Salon>;
+  /**
+   * Propriétaire : ferme le salon sur une date ou une période (vacances).
+   * `force` garde les rendez-vous déjà pris et avertit les clients.
+   */
+  addSalonClosure(input: { startsOn: string; endsOn: string; reason: string; force?: boolean }): Promise<Salon>;
+  /** Propriétaire : retire une fermeture. Les créneaux de ces dates redeviennent réservables. */
+  removeSalonClosure(closureId: string): Promise<Salon>;
   setBarberWeekday(input: { barberId: string; weekday: number; open: boolean }): Promise<void>;
   listAudit(): Promise<AuditEntry[]>;
   getBarberSetup(): Promise<BarberSetup[]>;

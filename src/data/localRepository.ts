@@ -28,6 +28,13 @@ import {
   dayHoursLabel,
   futureOutsideWeek,
   hoursConflictMessage,
+  closureConflictIds,
+  closureConflictMessage,
+  closureCovering,
+  CLOSURE_MESSAGES,
+  rangesOverlap,
+  validateClosureRange,
+  type SalonClosure,
   salonDayHours,
   validateSalonWeek,
   weekdayLong,
@@ -111,6 +118,8 @@ type Delta = {
   priceHistory?: PriceChange[];
   salonWeek?: SalonDay[];
   salonClients?: StoredSalonClient[];
+  /** Vacances. Les dates restent celles choisies : elles ne glissent pas avec le seed. */
+  salonClosures?: SalonClosure[];
 };
 
 type State = {
@@ -138,6 +147,8 @@ type State = {
   priceHistory: PriceChange[];
   /** Horaires du salon, jour par jour. Défaut : 7 jours sur 7, 0 h à 24 h. */
   salonWeek: SalonDay[];
+  /** Fermetures ponctuelles (vacances). Vide par défaut. */
+  closures: SalonClosure[];
 };
 
 function cloneSeed(rebase = 0): State {
@@ -196,6 +207,7 @@ function cloneSeed(rebase = 0): State {
     barbers: seed.barbers.map((barber) => ({ ...barber, active: true })),
     priceHistory: [],
     salonWeek: defaultSalonWeek(),
+    closures: [],
   };
 }
 
@@ -306,7 +318,7 @@ function placeDemoLateCancel(state: State, now: Date) {
   const today = zonedParts(now).isoDate;
   for (let offset = 0; offset < 4; offset += 1) {
     const date = shift(today, offset);
-    if (!isOpenWeekday(weekdayOfIso(date), state.salonWeek)) {
+    if (!isOpenWeekday(weekdayOfIso(date), state.salonWeek) || closureCovering(date, state.closures)) {
       continue;
     }
     const slots = generateSlots({
@@ -450,6 +462,7 @@ function applyDelta(state: State, delta: Delta) {
   }
   state.priceHistory = delta.priceHistory ?? [];
   state.salonWeek = delta.salonWeek ?? defaultSalonWeek();
+  state.closures = delta.salonClosures ?? [];
   for (const price of delta.servicePrices ?? []) {
     const service = state.services.find((item) => item.id === price.id);
     if (service) {
@@ -533,6 +546,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       priceHistory: state.priceHistory,
       salonWeek: state.salonWeek,
       salonClients: state.salonClients,
+      salonClosures: state.closures,
     };
     await storage.setItem(STORAGE_KEY, JSON.stringify(delta));
   }
@@ -556,7 +570,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
 
   const admin = createAdmin({ state, emit });
 
-  function requireOwner(action: 'barbers' | 'services'): Account {
+  function requireOwner(action: 'barbers' | 'services' | 'settings'): Account {
     const user = state.users.find((item) => item.id === state.sessionUserId);
     if (!user || user.active === false) {
       throw new AccessDeniedError();
@@ -729,6 +743,9 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         openMinute: state.openMinute,
         closeMinute: state.closeMinute,
         week: state.salonWeek.map((day) => ({ ...day })),
+        closures: state.closures
+          .filter((item) => item.endsOn >= zonedParts(clock()).isoDate)
+          .map((item) => ({ ...item })),
         onsiteLatePolicy: state.onsiteLatePolicy,
         minAppVersion: '1.0.0',
       };
@@ -764,6 +781,9 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       const service = state.services.find((item) => item.id === serviceId && item.active !== false);
       if (!service) {
         throw new Error('Prestation introuvable.');
+      }
+      if (closureCovering(date, state.closures)) {
+        return [];
       }
       const except = state.bookings.some(
         (booking) => booking.id === exceptBookingId && booking.clientId != null && booking.clientId === state.sessionUserId,
@@ -861,6 +881,9 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
       const staff = state.users.find((item) => item.role === 'coiffeur' && item.barberId === input.barberId);
       if (staff?.active === false) {
         throw new Error('Ce coiffeur est inactif.');
+      }
+      if (closureCovering(input.date, state.closures)) {
+        throw new Error(CLOSURE_MESSAGES.closed);
       }
       if (!(state.schedules.get(input.barberId) ?? []).includes(weekdayOfIso(input.date))) {
         throw new Error('Ce coiffeur ne travaille pas ce jour-là.');
@@ -1095,13 +1118,14 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         .map((block) => ({ start: block.startMinute, end: block.endMinute }));
       const allowed = state.eligibility.get(booking.barberId);
       const hours = salonDayHours(weekdayOfIso(input.date), state.salonWeek);
+      const closed = closureCovering(input.date, state.closures) !== null;
       assertMovableSlot({
         date: input.date,
         startMinute: input.startMinute,
         durationMinutes: booking.durationMinutes,
         openMinute: hours?.openMinute ?? 0,
         closeMinute: hours?.closeMinute ?? 0,
-        salonOpen: hours !== null,
+        salonOpen: hours !== null && !closed,
         openWeekdays: state.schedules.get(booking.barberId) ?? [0, 1, 2, 3, 4, 5, 6],
         eligible: !allowed || allowed.includes(booking.serviceId),
         busy,
@@ -1265,6 +1289,51 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         clean.map((day) => `${weekdayLong(day.weekday)} ${day.open ? dayHoursLabel(day.openMinute, day.closeMinute) : 'fermé'}`).join(' · ') +
           (outside.length > 0 ? ` · ${outside.length} rendez-vous hors horaires maintenus` : ''),
       );
+      emit();
+      return repository.getSalon();
+    },
+    async addSalonClosure({ startsOn, endsOn, reason, force }) {
+      await ready;
+      requireOwner('settings');
+      const today = zonedParts(clock()).isoDate;
+      const clean = validateClosureRange(startsOn, endsOn, reason, today);
+      if (state.closures.some((item) => rangesOverlap(item.startsOn, item.endsOn, clean.startsOn, clean.endsOn))) {
+        throw new Error(CLOSURE_MESSAGES.overlap);
+      }
+      const now = clock();
+      const ids = closureConflictIds(state.bookings, clean.startsOn, clean.endsOn, now);
+      if (ids.length > 0 && !force) {
+        throw new Error(closureConflictMessage(ids));
+      }
+      state.closures.push({ id: crypto.randomUUID(), ...clean });
+      state.closures.sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.id.localeCompare(b.id));
+      for (const id of ids) {
+        const booking = state.bookings.find((item) => item.id === id);
+        if (booking) {
+          admin.notifyChange(
+            booking,
+            'changement',
+            'Le salon sera fermé à la date de ton rendez-vous. Il est maintenu ; on te contactera au besoin.',
+          );
+        }
+      }
+      auditEntry(
+        state,
+        'salon_fermeture',
+        `${clean.startsOn} → ${clean.endsOn}${clean.reason ? ` · ${clean.reason}` : ''}${ids.length > 0 ? ` · ${ids.length} rendez-vous maintenus` : ''}`,
+      );
+      emit();
+      return repository.getSalon();
+    },
+    async removeSalonClosure(closureId) {
+      await ready;
+      requireOwner('settings');
+      const current = state.closures.find((item) => item.id === closureId);
+      if (!current) {
+        throw new Error(CLOSURE_MESSAGES.missing);
+      }
+      state.closures = state.closures.filter((item) => item.id !== closureId);
+      auditEntry(state, 'salon_fermeture_retrait', `${current.startsOn} → ${current.endsOn}`);
       emit();
       return repository.getSalon();
     },

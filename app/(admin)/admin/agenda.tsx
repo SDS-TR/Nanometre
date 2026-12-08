@@ -42,8 +42,9 @@ export default function AgendaScreen() {
   const [cancelling, setCancelling] = useState<AgendaEntry | null>(null);
   const barbers = useAsync((repository) => repository.getBarbers(), []);
   const salon = useAsync((repository) => repository.getSalon(), []);
-  // « Salon fermé » seulement si le propriétaire a fermé ce jour dans Horaires du salon.
-  const closed = closedDayMessage(date, salon.data?.week);
+  // Jour de semaine fermé, ou vacances posées dans Horaires du salon.
+  const closures = salon.data?.closures;
+  const closed = closedDayMessage(date, salon.data?.week, closures);
   const dayHours = salonDayHours(weekdayOfIso(date), salon.data?.week) ?? (salon.data?.week ? null : { openMinute: 0, closeMinute: 24 * 60 });
   const agenda = useAsync((repository) => repository.getAgenda({ date, barberId }), [date, barberId, user?.id]);
   const moveSlots = useAsync(
@@ -92,13 +93,19 @@ export default function AgendaScreen() {
         {owner ? (
           <Button
             label="Nouveau rendez-vous"
+            disabled={Boolean(closed)}
             onPress={() => {
               setCreateError(null);
               setCreateOpen(true);
             }}
           />
         ) : null}
-        <Button label="Bloquer un créneau" variant="secondary" onPress={() => { setBlockError(null); setBlockBarber(barberId); setBlockOpen(true); }} />
+        <Button
+          label="Bloquer un créneau"
+          variant="secondary"
+          disabled={Boolean(closed)}
+          onPress={() => { setBlockError(null); setBlockBarber(barberId); setBlockOpen(true); }}
+        />
         {error ? <Text variant="body-sm" color={theme.color.error.default}>{error}</Text> : null}
         {agenda.status === 'loading' && !agenda.data ? <LoadingBlock /> : null}
         {agenda.status === 'error' ? (
@@ -146,13 +153,13 @@ export default function AgendaScreen() {
         {closed ? (
           <View style={{ gap: theme.space[2] }} accessibilityLiveRegion="polite">
             <Text variant="body-sm" color={theme.color.text.secondary}>
-              {`${closed} Change-le dans Gestion > Horaires du salon.`}
+              {`${closed} Change-le dans Gestion > Horaires du salon. Le blocage d’un créneau ne sert pas à fermer la journée.`}
             </Text>
             <Button
               label="Prochain jour ouvert"
               size="sm"
               variant="secondary"
-              onPress={() => setDate(nextOpenDate(date, salon.data?.week))}
+              onPress={() => setDate(nextOpenDate(date, salon.data?.week, closures))}
             />
           </View>
         ) : agenda.data?.length === 0 ? (
@@ -263,9 +270,9 @@ export default function AgendaScreen() {
               />
             ))}
         </View>
-        {closedDayMessage(moveDate, salon.data?.week) ? (
+        {closedDayMessage(moveDate, salon.data?.week, closures) ? (
           <Text variant="body-sm" color={theme.color.text.secondary} accessibilityLiveRegion="polite">
-            {closedDayMessage(moveDate, salon.data?.week)}
+            {closedDayMessage(moveDate, salon.data?.week, closures)}
           </Text>
         ) : moveSlots.data && moveSlots.data.every((slot) => !slot.available) ? (
           <Text variant="body-sm" color={theme.color.text.secondary}>
