@@ -141,7 +141,14 @@ export interface Repository {
   getBarbers(): Promise<Barber[]>;
   getServices(): Promise<Service[]>;
   getReviews(barberId: string): Promise<Review[]>;
-  getSlots(input: { barberId: string | 'any'; serviceId: string; date: string; now?: Date }): Promise<SlotView[]>;
+  getSlots(input: {
+    barberId: string | 'any';
+    serviceId: string;
+    date: string;
+    now?: Date;
+    /** Rendez-vous du client à ignorer : son ancien créneau redevient proposable. */
+    exceptBookingId?: string;
+  }): Promise<SlotView[]>;
   getMyBookings(): Promise<BookingView[]>;
   getBooking(id: string): Promise<BookingView>;
   createBooking(input: CreateBookingInput): Promise<BookingView>;
@@ -160,6 +167,8 @@ export interface Repository {
   blockSlot(input: { barberId: string; date: string; startMinute: number; endMinute: number; reason: string }): Promise<void>;
   unblockSlot(blockId: string): Promise<void>;
   moveBooking(input: { bookingId: string; date: string; startMinute: number; now?: Date }): Promise<void>;
+  /** Le client connecté change la date ou l’heure d’un de ses rendez-vous confirmés. */
+  rescheduleMyBooking(input: { bookingId: string; date: string; startMinute: number; now?: Date }): Promise<BookingView>;
   honorBooking(bookingId: string): Promise<void>;
   cancelClientBooking(bookingId: string): Promise<void>;
   listPayments(input: { from: string; to: string }): Promise<PaymentLine[]>;

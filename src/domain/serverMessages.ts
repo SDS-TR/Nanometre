@@ -109,6 +109,8 @@ export const KNOWN_MESSAGES: readonly string[] = [
   'Ce rendez-vous est déjà annulé.',
   'Ce rendez-vous ne peut plus être annulé.',
   'Ce rendez-vous ne peut pas être déplacé.',
+  'Ce rendez-vous ne peut plus être modifié.',
+  'Choisis un créneau à 24 h ou plus.',
   'Ce rendez-vous est déjà payé en ligne.',
   'Tu as déjà trois rendez-vous à venir.',
   'Trop de réservations. Réessaie dans une heure.',
