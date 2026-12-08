@@ -159,6 +159,8 @@ export const KNOWN_MESSAGES: readonly string[] = [
   'Aucune coupe offerte à utiliser',
   'Choisis une note entre 1 et 5.',
   'Tu pourras laisser un avis une fois la coupe honorée.',
+  'Tu as déjà noté cette visite.',
+  'Le commentaire dépasse 600 caractères.',
   'Avis introuvable.',
 ];
 

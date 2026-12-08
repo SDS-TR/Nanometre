@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Button } from '../../src/components/Button';
 import { CarteRendezVous } from '../../src/components/CarteRendezVous';
 import { FeuilleAnnulation } from '../../src/components/FeuilleAnnulation';
+import { FeuilleAvis } from '../../src/components/FeuilleAvis';
 import { FeuilleModification } from '../../src/components/FeuilleModification';
 import { Header } from '../../src/components/Header';
 import { Screen } from '../../src/components/Screen';
@@ -23,7 +24,10 @@ export default function RendezVousScreen() {
   const { user, repo } = useAppState();
   const [tab, setTab] = useState<'avenir' | 'passes'>('avenir');
   const [target, setTarget] = useState<BookingView | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<BookingView | null>(null);
+  const [noted, setNoted] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [editing, setEditing] = useState<BookingView | null>(null);
   const [editDate, setEditDate] = useState(() => zonedParts(new Date()).isoDate);
   const [editStart, setEditStart] = useState<number | null>(null);
@@ -106,6 +110,22 @@ export default function RendezVousScreen() {
     }
   }
 
+  async function sendReview(input: { stars: number; body: string }) {
+    if (!reviewTarget) {
+      return;
+    }
+    setReviewBusy(true);
+    try {
+      await repo.submitReview({ bookingId: reviewTarget.id, stars: input.stars, body: input.body });
+      setNoted((current) => ({ ...current, [reviewTarget.id]: input.stars }));
+      toast({ message: 'Merci. Ton avis sera lu avant d’être publié.', tone: 'success' });
+      setReviewTarget(null);
+      query.reload();
+    } finally {
+      setReviewBusy(false);
+    }
+  }
+
   async function confirmCancel() {
     if (!target) {
       return;
@@ -161,39 +181,49 @@ export default function RendezVousScreen() {
             {visible.map((booking) => {
               const startsAt = zonedDateTime(booking.date, booking.startMinute);
               const mayReschedule = clientMayReschedule({ status: booking.status, startsAt, now: new Date() });
+              const reviewStars = booking.reviewStars ?? noted[booking.id] ?? null;
+              const reviewed = Boolean(booking.reviewed) || reviewStars != null;
               return (
-              <CarteRendezVous
-                key={booking.id}
-                booking={booking}
-                onCancel={tab === 'avenir' ? () => setTarget(booking) : undefined}
-                onReschedule={tab === 'avenir' && mayReschedule ? () => openReschedule(booking) : undefined}
-                rescheduleHint={
-                  tab === 'avenir' && booking.status === 'confirme' && !mayReschedule
-                    ? 'Moins de 24 h : pour changer l’heure, appelle le salon.'
-                    : undefined
-                }
-                onPay={
-                  booking.status === 'en_attente_paiement'
-                    ? () => {
-                        void repo
-                          .confirmOnSite(booking.id)
-                          .then(() => {
-                            toast({ message: 'C’est confirmé. Tu paies au salon.', tone: 'success' });
-                            query.reload();
-                          })
-                          .catch((reason: unknown) => {
-                            toast({ message: friendlyError(reason, 'Confirmation impossible'), tone: 'error' });
-                          });
-                      }
-                    : undefined
-                }
-              />
+                <CarteRendezVous
+                  key={booking.id}
+                  booking={{ ...booking, reviewed, reviewStars }}
+                  onReview={booking.status === 'honore' && !reviewed ? () => setReviewTarget(booking) : undefined}
+                  onCancel={tab === 'avenir' ? () => setTarget(booking) : undefined}
+                  onReschedule={tab === 'avenir' && mayReschedule ? () => openReschedule(booking) : undefined}
+                  rescheduleHint={
+                    tab === 'avenir' && booking.status === 'confirme' && !mayReschedule
+                      ? 'Moins de 24 h : pour changer l’heure, appelle le salon.'
+                      : undefined
+                  }
+                  onPay={
+                    booking.status === 'en_attente_paiement'
+                      ? () => {
+                          void repo
+                            .confirmOnSite(booking.id)
+                            .then(() => {
+                              toast({ message: 'C’est confirmé. Tu paies au salon.', tone: 'success' });
+                              query.reload();
+                            })
+                            .catch((reason: unknown) => {
+                              toast({ message: friendlyError(reason, 'Confirmation impossible'), tone: 'error' });
+                            });
+                        }
+                      : undefined
+                  }
+                />
               );
             })}
           </>
         )}
         {user ? <Button label="Nouveau rendez-vous" variant="secondary" onPress={() => router.push('/reserver/prestation')} /> : null}
       </View>
+      <FeuilleAvis
+        key={reviewTarget?.id ?? 'aucun-avis'}
+        visible={reviewTarget != null}
+        loading={reviewBusy}
+        onClose={() => setReviewTarget(null)}
+        onSubmit={sendReview}
+      />
       <FeuilleAnnulation
         visible={target != null}
         quote={quote}

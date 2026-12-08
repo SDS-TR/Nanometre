@@ -48,6 +48,7 @@ import {
   REASSIGN_TARGET_MESSAGE,
   validateServiceDetails,
   rebaseIso,
+  reviewRefusal,
   zonedDateTime,
   zonedParts,
   type BookingLifecycle,
@@ -267,12 +268,16 @@ function busyFor(state: State, barberId: string, date: string, exceptBookingId?:
 function present(state: State, booking: BookingRecord): BookingView {
   const barber = state.barbers.find((item) => item.id === booking.barberId);
   const service = state.services.find((item) => item.id === booking.serviceId);
+  const mine = state.sessionUserId != null && booking.clientId === state.sessionUserId;
+  const review = mine ? state.reviews.find((item) => item.bookingId === booking.id) : undefined;
   return {
     ...booking,
     barberName: barber?.fullName ?? 'Coiffeur',
     serviceName: service?.name ?? 'Prestation',
     barberPhoto: barber?.photo ?? 'hero',
     servicePhoto: service?.photo ?? 'hero',
+    reviewed: Boolean(review),
+    reviewStars: review?.stars ?? null,
   };
 }
 
@@ -1029,16 +1034,22 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
     async submitReview({ bookingId, stars, body }) {
       await ready;
       const user = requireUser();
-      const booking = state.bookings.find((item) => item.id === bookingId && item.clientId === user.id);
-      if (!booking || booking.status !== 'honore') {
-        throw new Error('Tu pourras laisser un avis une fois la coupe honorée.');
-      }
-      if (stars < 1 || stars > 5) {
-        throw new Error('Choisis une note entre 1 et 5.');
+      const booking = state.bookings.find((item) => item.id === bookingId);
+      const owned = Boolean(booking && booking.clientId === user.id);
+      const refusal = reviewRefusal({
+        owned,
+        status: owned && booking ? booking.status : null,
+        alreadyReviewed: state.reviews.some((item) => item.bookingId === bookingId),
+        stars,
+        body,
+      });
+      if (refusal || !booking) {
+        throw new Error(refusal ?? 'Tu pourras laisser un avis une fois la coupe honorée.');
       }
       const service = state.services.find((item) => item.id === booking.serviceId);
       state.reviews.push({
         id: crypto.randomUUID(),
+        bookingId: booking.id,
         barberId: booking.barberId,
         serviceId: booking.serviceId,
         clientName: user.fullName,
@@ -1046,7 +1057,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         stars,
         body: body.trim(),
         status: 'en_attente',
-        date: zonedParts(new Date()).isoDate,
+        date: zonedParts(clock()).isoDate,
       });
       emit();
     },
