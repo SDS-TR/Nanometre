@@ -2,6 +2,7 @@ export * from './money';
 export * from './taxes';
 export * from './cancellation';
 export * from './bookingFlow';
+export * from './onsitePayment';
 export * from './format';
 export * from './slots';
 export * from './loyalty';

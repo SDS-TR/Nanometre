@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SALON_ADDRESS, SALON_CITY, SALON_NAME, SALON_PHONE, weekdayOfIso, zonedParts } from '../domain';
+import { demoRebaseDays, periodBounds, rebaseIso, SALON_ADDRESS, SALON_CITY, SALON_NAME, SALON_PHONE, weekdayOfIso, zonedParts } from '../domain';
 import { createLocalRepository } from './localRepository';
 import { memoryStore } from './storage';
 
@@ -165,5 +165,56 @@ describe('droits équipe', () => {
     await data.signIn('julien.morel@lenanometre.ca', 'nanometre');
     const barberNotes = await data.listMyNotifications();
     expect(barberNotes.some((item) => item.title === 'Nouveau rendez-vous')).toBe(true);
+  });
+
+  it('réserve l’historique et la note de paiement au propriétaire', async () => {
+    const data = await repo();
+    const bookingId = '64a403d8-51a4-5132-9fcf-f3ac76ab2f47';
+    const honoredId = '5eb0c07e-cb0b-533f-b257-531615bc549c';
+    const anchor = rebaseIso('2026-10-06', demoRebaseDays(zonedParts(new Date()).isoDate));
+    const range = periodBounds(anchor, 'mois');
+    await data.signIn('alex.gagnon@exemple.ca', 'nanometre');
+    await expect(data.listPayments(range)).rejects.toThrow('Accès refusé');
+    await expect(data.recordOnsitePayment({ bookingId, tender: 'especes', amountCents: 6324 })).rejects.toThrow('Accès refusé');
+    await data.signOut();
+    await data.signIn('julien.morel@lenanometre.ca', 'nanometre');
+    await expect(data.listPayments(range)).rejects.toThrow('Accès refusé');
+    await expect(data.recordOnsitePayment({ bookingId, tender: 'carte', amountCents: 6324 })).rejects.toThrow('Accès refusé');
+    await data.signOut();
+    await data.signIn('karim@lenanometre.ca', 'nanometre');
+    const before = await data.listPayments(range);
+    const line = before.find((item) => item.bookingId === bookingId);
+    expect(line).toMatchObject({ status: 'a_encaisser', bookingStatus: 'confirme', method: 'sur_place', tender: null, amountCents: 6324 });
+    await expect(data.recordOnsitePayment({ bookingId, tender: 'carte', amountCents: 100 })).rejects.toThrow('Le montant doit être celui du rendez-vous.');
+    await data.recordOnsitePayment({ bookingId, tender: 'especes', amountCents: 6324 });
+    const after = await data.listPayments(range);
+    expect(after.find((item) => item.bookingId === bookingId)).toMatchObject({
+      status: 'paye',
+      tender: 'especes',
+      amountCents: 6324,
+    });
+    await expect(data.recordOnsitePayment({ bookingId, tender: 'carte', amountCents: 6324 })).rejects.toThrow('Ce paiement est déjà noté.');
+    try {
+      await data.honorBooking(honoredId);
+    } catch (error) {
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toMatch(/pas encore commencé/);
+      let moved = false;
+      for (const start of [540, 600, 660, 720, 780]) {
+        try {
+          await data.moveBooking({ bookingId: honoredId, date: '2026-09-15', startMinute: start, now: new Date('2026-09-01T15:00:00Z') });
+          moved = true;
+          break;
+        } catch {
+          moved = false;
+        }
+      }
+      expect(moved).toBe(true);
+      await data.honorBooking(honoredId);
+    }
+    const honored = (await data.listPayments({ from: '2026-09-01', to: '2026-12-31' })).find((item) => item.bookingId === honoredId);
+    expect(honored).toMatchObject({ status: 'a_encaisser', bookingStatus: 'honore', tender: null });
+    const journal = await data.listAudit();
+    expect(journal.some((entry) => entry.action === 'paiement_salon' && entry.detail.includes('Espèces'))).toBe(true);
   });
 });

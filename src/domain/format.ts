@@ -111,6 +111,7 @@ const AUDIT_LABELS: Record<string, string> = {
   deplacement: 'Déplacement',
   annulation: 'Annulation',
   remboursement_frais: 'Remboursement de frais',
+  paiement_salon: 'Paiement au salon',
   coiffeur_ajout: 'Coiffeur ajouté',
   coiffeur_retrait: 'Coiffeur retiré',
   coiffeur_reactivation: 'Coiffeur réactivé',

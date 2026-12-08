@@ -1406,6 +1406,134 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     expect(board.rows[0].data.perBarber.every((row) => typeof row.cancelled === 'number')).toBe(true);
     await expect(ownerAal1(`select public.admin_dashboard($1::date, '30j')`, [today])).rejects.toThrow(/Vérification renforcée requise/);
 
+    const paidId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+    const honoredId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+    const onlineId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3';
+    const coiffeurId = '12345678-1234-4234-8234-1234567890ab';
+    const chairId = '20000000-0000-4000-8000-000000000099';
+    await pool.query(`delete from public.bookings where id = any($1::uuid[])`, [[paidId, honoredId, onlineId]]);
+    try {
+      await pool.query(
+        `insert into public.barbers (id, slug, full_name, short_name, specialty, bio, years, photo_path, sort_order)
+         values ($1, 'chaise-paiement', 'Léa Paiement', 'Léa', 'Coupe', 'Bio', 4, 'lea', 9)`,
+        [chairId],
+      );
+      await insertUser(pool, coiffeurId, 'lea.paiement@exemple.ca', 'Léa Paiement', 'coiffeur', chairId);
+      const closed = await pool.query<{ relrowsecurity: boolean; select_auth: boolean; select_anon: boolean }>(
+        `select c.relrowsecurity,
+                has_table_privilege('authenticated', 'public.payments', 'select') as select_auth,
+                has_table_privilege('anon', 'public.payments', 'select') as select_anon
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public' and c.relname = 'payments'`,
+      );
+      expect(closed.rows[0]).toEqual({ relrowsecurity: true, select_auth: false, select_anon: false });
+      const executable = await pool.query<{ anon: boolean; auth: boolean }>(
+        `select has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as auth
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname = 'admin_record_onsite_payment'`,
+      );
+      expect(executable.rows[0]).toEqual({ anon: false, auth: true });
+      await expect(
+        withRole(pool, 'authenticated', { sub: clientId }, (client) => client.query(`select * from public.payments`)),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        withRole(pool, 'authenticated', { sub: clientId, aal: 'aal2' }, (client) =>
+          client.query(`update public.payments set status = 'paye'`),
+        ),
+      ).rejects.toThrow(/permission denied/i);
+
+      await insertBooking(pool, { id: paidId, clientId, method: 'sur_place', status: 'confirme', pay: 'a_encaisser', total: 4024, price: 3500, offsetHours: 400 });
+      await insertBooking(pool, { id: honoredId, clientId, method: 'sur_place', status: 'confirme', pay: 'a_encaisser', total: 4024, price: 3500, offsetHours: -400 });
+      await insertBooking(pool, { id: onlineId, clientId, method: 'en_ligne', status: 'confirme', pay: 'paye', total: 4024, price: 3500, offsetHours: 420 });
+
+      await expect(
+        withRole(pool, 'authenticated', { sub: clientId, aal: 'aal2' }, (client) =>
+          client.query(`select public.admin_record_onsite_payment($1::uuid, 'especes', 4024)`, [paidId]),
+        ),
+      ).rejects.toThrow(/Accès refusé/);
+      await expect(
+        withRole(pool, 'authenticated', { sub: coiffeurId, aal: 'aal2' }, (client) =>
+          client.query(`select public.admin_payments($1::date, $2::date)`, [addDays(torontoToday(), -1), addDays(torontoToday(), 30)]),
+        ),
+      ).rejects.toThrow(/Accès refusé/);
+      await expect(
+        withRole(pool, 'authenticated', { sub: coiffeurId, aal: 'aal2' }, (client) =>
+          client.query(`select public.admin_record_onsite_payment($1::uuid, 'carte', 4024)`, [paidId]),
+        ),
+      ).rejects.toThrow(/Accès refusé/);
+      await expect(
+        withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) =>
+          client.query(`select public.admin_record_onsite_payment($1::uuid, 'especes', 4024)`, [paidId]),
+        ),
+      ).rejects.toThrow(/Vérification renforcée requise/);
+      await expect(
+        withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+          client.query(`select public.admin_record_onsite_payment($1::uuid, 'especes', 100)`, [paidId]),
+        ),
+      ).rejects.toThrow(/Le montant doit être celui du rendez-vous/);
+      const stillDue = await pool.query(`select status::text as status from public.payments where booking_id = $1`, [paidId]);
+      expect(stillDue.rows[0].status).toBe('a_encaisser');
+
+      await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+        client.query(`select public.admin_record_onsite_payment($1::uuid, 'especes', 4024)`, [paidId]),
+      );
+      const noted = await pool.query<{ status: string; tender: string; amount: number; recorder: string }>(
+        `select status::text as status, tender::text as tender, amount_cents as amount, recorded_by::text as recorder
+         from public.payments where booking_id = $1`,
+        [paidId],
+      );
+      expect(noted.rows[0]).toEqual({ status: 'paye', tender: 'especes', amount: 4024, recorder: ownerId });
+      const journal = await pool.query(`select action, detail from public.audit_log where entity_id = $1 and action = 'paiement_salon'`, [paidId]);
+      expect(journal.rows[0].action).toBe('paiement_salon');
+      expect(journal.rows[0].detail).toMatchObject({ tender: 'especes', amountCents: 4024 });
+      await withRole(pool, 'authenticated', { sub: clientId }, (client) =>
+        client.query(`select public.cancel_booking($1::uuid)`, [paidId]),
+      );
+      const kept = await pool.query<{ status: string; pay: string }>(
+        `select b.status::text as status, p.status::text as pay
+         from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
+        [paidId],
+      );
+      expect(kept.rows[0]).toEqual({ status: 'annule', pay: 'paye' });
+      await expect(
+        withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+          client.query(`select public.admin_record_onsite_payment($1::uuid, 'carte', 4024)`, [paidId]),
+        ),
+      ).rejects.toThrow(/Ce paiement est déjà noté/);
+      await expect(
+        withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+          client.query(`select public.admin_record_onsite_payment($1::uuid, 'carte', 4024)`, [onlineId]),
+        ),
+      ).rejects.toThrow(/Un ancien paiement en ligne ne se note pas ici/);
+
+      await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+        client.query(`select public.admin_honor($1::uuid)`, [honoredId]),
+      );
+      const afterHonor = await pool.query<{ status: string; pay: string }>(
+        `select b.status::text as status, p.status::text as pay
+         from public.bookings b join public.payments p on p.booking_id = b.id where b.id = $1`,
+        [honoredId],
+      );
+      expect(afterHonor.rows[0]).toEqual({ status: 'honore', pay: 'a_encaisser' });
+
+      const history = await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+        client.query<{ data: { bookingId: string; status: string; tender: string | null; amountCents: number }[] }>(
+          `select public.admin_payments(
+             ((now() at time zone 'America/Toronto')::date - 30),
+             ((now() at time zone 'America/Toronto')::date + 30)
+           ) as data`,
+        ),
+      );
+      const row = history.rows[0].data.find((item) => item.bookingId === paidId);
+      expect(row).toMatchObject({ status: 'paye', tender: 'especes', amountCents: 4024 });
+    } finally {
+      await pool.query(`delete from public.audit_log where entity_id = any($1::text[]) or actor_id = $2`, [[paidId, honoredId, onlineId], coiffeurId]);
+      await pool.query(`delete from public.bookings where id = any($1::uuid[])`, [[paidId, honoredId, onlineId]]);
+      await pool.query(`delete from auth.users where id = $1`, [coiffeurId]);
+      await pool.query(`delete from public.barbers where id = $1`, [chairId]);
+    }
+
     async function freeClientAttempts() {
       await pool.query(`delete from public.booking_attempts where user_id = $1`, [clientId]);
     }

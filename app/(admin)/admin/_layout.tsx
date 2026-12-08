@@ -61,7 +61,8 @@ export default function AdminLayout() {
     >
       <Tabs.Screen name="index" options={{ title: owner ? 'Tableau' : 'Ma journée' }} />
       <Tabs.Screen name="agenda" options={{ title: 'Agenda' }} />
-      <Tabs.Screen name="paiements" options={{ title: 'Paiements', href: owner ? '/admin/paiements' : null }} />
+      {/* L’onglet reste caché pour le coiffeur (TabBarAdmin). L’adresse directe affiche l’écran, qui refuse les montants. href null renvoyait vers Ma journée sans message. */}
+      <Tabs.Screen name="paiements" options={{ title: 'Paiements', href: '/admin/paiements' }} />
       <Tabs.Screen name="gestion" options={{ title: 'Gestion', href: owner ? '/admin/gestion' : null }} />
       <Tabs.Screen name="clients" options={{ title: 'Clients', href: owner ? null : '/admin/clients' }} />
       <Tabs.Screen name="avis" options={{ title: 'Avis', href: owner ? null : '/admin/avis' }} />

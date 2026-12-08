@@ -7,6 +7,7 @@ import {
   formatCad,
   formatLongDate,
   formatTime,
+  planOnsitePayment,
   mergePromo,
   planBookingNotifications,
   planChangeNotification,
@@ -461,9 +462,6 @@ export function createAdmin(input: {
         throw new Error('La visite n’a pas encore commencé.');
       }
       booking.status = 'honore';
-      if (booking.paymentMethod === 'sur_place' && booking.paymentStatus === 'a_encaisser') {
-        booking.paymentStatus = 'paye';
-      }
       if (booking.clientId && !booking.loyaltyRedeemed) {
         const current = state.loyalty.get(booking.clientId) ?? { points: 0, stamps: 0, rewardsAvailable: 0 };
         state.loyalty.set(booking.clientId, applyHonoredVisit(current, booking.priceCents, false));
@@ -490,12 +488,38 @@ export function createAdmin(input: {
           label: `${serviceName(booking.serviceId)} · ${barberName(booking.barberId)}`,
           method: booking.paymentMethod,
           status: booking.paymentStatus,
+          bookingStatus: booking.status,
+          tender: booking.tender ?? null,
           amountCents: booking.totalCents,
           feeCents: booking.feeCents,
           refundedCents: booking.refundedCents,
           feeRefunded: booking.feeCents === 0 && booking.paymentStatus === 'rembourse',
         }))
         .sort((a, b) => b.date.localeCompare(a.date));
+    },
+    async recordOnsitePayment(bookingId: string, tender: 'especes' | 'carte', amountCents: number) {
+      const user = actor();
+      assertCan(user.role, 'payments');
+      const booking = state.bookings.find((item) => item.id === bookingId);
+      if (!booking) {
+        throw new Error('Rendez-vous introuvable.');
+      }
+      const plan = planOnsitePayment({
+        method: booking.paymentMethod,
+        status: booking.paymentStatus,
+        bookingStatus: booking.status,
+        dueCents: booking.totalCents,
+        amountCents,
+        tender,
+      });
+      if (!plan.ok) {
+        throw new Error(plan.error);
+      }
+      booking.paymentStatus = 'paye';
+      booking.paymentMethod = 'sur_place';
+      booking.tender = plan.tender;
+      audit('paiement_salon', `${plan.tender === 'especes' ? 'Espèces' : 'Carte'} · ${formatCad(plan.amountCents)} · ${booking.clientName}`);
+      emit();
     },
     async refundFee(bookingId: string) {
       const user = actor();
