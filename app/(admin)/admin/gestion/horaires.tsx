@@ -1,21 +1,30 @@
 import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { Button } from '../../../../src/components/Button';
+import { Chip } from '../../../../src/components/Chip';
 import { Header } from '../../../../src/components/Header';
 import { Input } from '../../../../src/components/Input';
 import { Screen } from '../../../../src/components/Screen';
+import { SelecteurDate } from '../../../../src/components/SelecteurDate';
 import { LoadingBlock, StateMessage } from '../../../../src/components/StateView';
 import { Text } from '../../../../src/components/Text';
 import { useToast } from '../../../../src/components/Toast';
 import {
+  addDaysIso,
   clockInput,
   dayHoursLabel,
   defaultSalonWeek,
+  formatDateRange,
+  formatLongDate,
   friendlyError,
+  inclusiveDayCount,
   parseClock,
   SALON_HOURS_MESSAGES,
+  validateClosureRange,
   WEEK_ORDER,
   weekdayLong,
+  zonedParts,
+  type SalonClosure,
   type SalonDay,
 } from '../../../../src/domain';
 import { useAsync } from '../../../../src/hooks/useAsync';
@@ -53,6 +62,163 @@ function readDay(draft: Draft): { day: SalonDay; error: null } | { day: null; er
   return { day: { weekday: draft.weekday, open: draft.open, openMinute, closeMinute }, error: null };
 }
 
+const SPANS = [
+  { label: 'Ce jour', days: 1 },
+  { label: '3 jours', days: 3 },
+  { label: '1 semaine', days: 7 },
+  { label: '2 semaines', days: 14 },
+] as const;
+
+/** Vacances : une date ou une période, pour tout le salon. Pas un créneau bloqué. */
+function Fermetures({
+  closures,
+  onAdd,
+  onRemove,
+}: {
+  closures: readonly SalonClosure[];
+  onAdd: (input: { startsOn: string; endsOn: string; reason: string; force?: boolean }) => Promise<void>;
+  onRemove: (id: string) => Promise<void>;
+}) {
+  const theme = useTheme();
+  const today = zonedParts(new Date()).isoDate;
+  const [startOn, setStartOn] = useState(today);
+  const [endOn, setEndOn] = useState(today);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  let preview: string | null = null;
+  let fieldError: string | null = null;
+  try {
+    const clean = validateClosureRange(startOn, endOn, reason, today);
+    preview = clean.startsOn === clean.endsOn ? `Fermé le ${formatLongDate(clean.startsOn)}.` : `Fermé ${formatDateRange(clean.startsOn, clean.endsOn)}.`;
+  } catch (caught) {
+    fieldError = caught instanceof Error ? caught.message : 'Date invalide.';
+  }
+  const conflict = Boolean(error?.includes('tombent pendant'));
+  const chooseStart = (next: string) => {
+    setError(null);
+    setStartOn(next);
+    if (endOn < next) {
+      setEndOn(next);
+    }
+  };
+  const save = () => {
+    if (fieldError) {
+      setError(fieldError);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void onAdd({ startsOn: startOn, endsOn: endOn, reason, force: conflict })
+      .then(() => {
+        setReason('');
+        setError(null);
+      })
+      .catch((caught: unknown) => setError(friendlyError(caught, 'Fermeture refusée.')))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <View style={{ gap: theme.space[3] }}>
+      <Text variant="heading-md">Vacances et jours fermés</Text>
+      <Text variant="body-sm" color={theme.color.text.secondary}>
+        Ferme le salon entier, pour une date ou une période. Les clients ne voient plus de créneau ces jours-là. Pour retirer seulement quelques heures d’une chaise, bloque un créneau dans l’agenda.
+      </Text>
+      <View style={{ gap: theme.space[2] }}>
+        <Text variant="label-sm">Premier jour</Text>
+        <SelecteurDate date={startOn} onChange={chooseStart} onToday={() => chooseStart(today)} />
+      </View>
+      <Text variant="label-sm">Durée</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[2] }}>
+        {SPANS.map((span) => {
+          const end = addDaysIso(startOn, span.days - 1);
+          const selected = endOn === end && inclusiveDayCount(startOn, endOn) === span.days;
+          return (
+            <Chip
+              key={span.label}
+              label={span.label}
+              selected={selected}
+              onPress={() => {
+                setError(null);
+                setEndOn(end);
+              }}
+            />
+          );
+        })}
+      </View>
+      <Input
+        label="Dernier jour"
+        value={endOn}
+        onChangeText={(value) => {
+          setError(null);
+          setEndOn(value.trim());
+        }}
+        placeholder="AAAA-MM-JJ"
+        autoCapitalize="none"
+        error={fieldError && !error ? fieldError : undefined}
+      />
+      <Input label="Motif, facultatif" value={reason} onChangeText={(value) => { setError(null); setReason(value); }} placeholder="Vacances, congé, jour férié…" />
+      {preview && !fieldError ? (
+        <Text variant="body-sm" color={theme.color.text.secondary}>
+          {preview} Un rendez-vous déjà pris sera signalé avant la fermeture.
+        </Text>
+      ) : null}
+      {error ? (
+        <Text variant="body-sm" color={theme.color.error.default} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
+      <Button
+        label={conflict ? 'Fermer quand même' : 'Marquer fermé'}
+        onPress={save}
+        disabled={busy || Boolean(fieldError)}
+        loading={busy}
+      />
+      {closures.length === 0 ? (
+        <Text variant="body-sm" color={theme.color.text.muted}>
+          Aucune fermeture à venir.
+        </Text>
+      ) : (
+        closures.map((closure) => {
+          const when = closure.startsOn === closure.endsOn ? formatLongDate(closure.startsOn) : formatDateRange(closure.startsOn, closure.endsOn);
+          return (
+            <View
+              key={closure.id}
+              style={{
+                gap: theme.space[2],
+                padding: theme.space[3],
+                borderRadius: theme.radius.md,
+                borderWidth: 1,
+                borderColor: theme.color.border.default,
+              }}
+            >
+              <Text variant="label-md">{when}</Text>
+              <Text variant="caption" color={theme.color.text.secondary}>
+                {closure.reason.trim() || 'Sans motif'}
+              </Text>
+              <Button
+                label="Retirer"
+                variant="secondary"
+                size="sm"
+                accessibilityLabel={`Retirer la fermeture du ${formatLongDate(closure.startsOn)}`}
+                loading={removing === closure.id}
+                disabled={removing != null && removing !== closure.id}
+                onPress={() => {
+                  setRemoving(closure.id);
+                  setError(null);
+                  void onRemove(closure.id)
+                    .catch((caught: unknown) => setError(friendlyError(caught, 'Retrait refusé.')))
+                    .finally(() => setRemoving(null));
+                }}
+              />
+            </View>
+          );
+        })
+      )}
+    </View>
+  );
+}
+
 export default function HorairesScreen() {
   const theme = useTheme();
   const toast = useToast();
@@ -62,6 +228,8 @@ export default function HorairesScreen() {
   const drafts = edited ?? (salon.data ? toDrafts(salon.data.week ?? defaultSalonWeek()) : null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [closures, setClosures] = useState<SalonClosure[] | null>(null);
+  const shownClosures = closures ?? salon.data?.closures ?? [];
   if (user?.role !== 'proprietaire') {
     return (
       <Screen>
@@ -116,7 +284,7 @@ export default function HorairesScreen() {
       <View style={{ padding: theme.space[4], gap: theme.space[4] }}>
         {salon.status === 'loading' && !salon.data ? <LoadingBlock /> : null}
         <Text variant="body-md" color={theme.color.text.secondary}>
-          Les clients voient les créneaux où le salon est ouvert et où le coiffeur travaille. Un jour fermé n’offre aucun créneau.
+          Les clients voient les créneaux où le salon est ouvert et où le coiffeur travaille. Un jour fermé chaque semaine, ou une vacance, n’offre aucun créneau.
         </Text>
         {rows.map((row, index) => {
           const name = weekdayLong(row.weekday);
@@ -167,6 +335,19 @@ export default function HorairesScreen() {
         <Text variant="caption" color={theme.color.text.secondary}>
           Par quarts d’heure. 00:00 à 24:00 = toute la journée.
         </Text>
+        <Fermetures
+          closures={shownClosures}
+          onAdd={async (input) => {
+            const next = await repo.addSalonClosure(input);
+            setClosures(next.closures ?? []);
+            toast({ message: 'Fermeture enregistrée.', tone: 'success' });
+          }}
+          onRemove={async (id) => {
+            const next = await repo.removeSalonClosure(id);
+            setClosures(next.closures ?? []);
+            toast({ message: 'Fermeture retirée. Les créneaux sont de nouveau proposés.', tone: 'success' });
+          }}
+        />
       </View>
     </Screen>
   );

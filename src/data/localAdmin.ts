@@ -37,7 +37,9 @@ import {
   type DashboardPeriod,
   type SalonDay,
   salonDayHours,
+  closureCovering,
   type PromoCode,
+  type SalonClosure,
 } from '../domain';
 import type {
   Account,
@@ -106,6 +108,8 @@ export type AdminState = {
   barbers: CatalogBarber[];
   /** Horaires du salon, jour par jour. */
   salonWeek: SalonDay[];
+  /** Vacances et jours fermés à la date. */
+  closures: SalonClosure[];
 };
 
 const DEFAULT_PROMOS: PromoCode[] = [
@@ -436,13 +440,14 @@ export function createAdmin(input: {
         .map((block) => ({ start: block.startMinute, end: block.endMinute }));
       const allowed = state.eligibility.get(booking.barberId);
       const hours = salonDayHours(weekdayOfIso(payload.date), state.salonWeek);
+      const closed = closureCovering(payload.date, state.closures) !== null;
       assertMovableSlot({
         date: payload.date,
         startMinute: payload.startMinute,
         durationMinutes: booking.durationMinutes,
         openMinute: hours?.openMinute ?? 0,
         closeMinute: hours?.closeMinute ?? 0,
-        salonOpen: hours !== null,
+        salonOpen: hours !== null && !closed,
         openWeekdays: state.schedules.get(booking.barberId) ?? [0, 1, 2, 3, 4, 5, 6],
         eligible: !allowed || allowed.includes(booking.serviceId),
         busy,
@@ -527,13 +532,14 @@ export function createAdmin(input: {
         .filter((block) => block.barberId === barberId && block.date === payload.date)
         .map((block) => ({ start: block.startMinute, end: block.endMinute }));
       const hours = salonDayHours(weekdayOfIso(payload.date), state.salonWeek);
+      const closed = closureCovering(payload.date, state.closures) !== null;
       assertManualSlot({
         date: payload.date,
         startMinute: payload.startMinute,
         durationMinutes: service.durationMinutes,
         openMinute: hours?.openMinute ?? 0,
         closeMinute: hours?.closeMinute ?? 0,
-        salonOpen: hours !== null,
+        salonOpen: hours !== null && !closed,
         openWeekdays: state.schedules.get(barberId) ?? [0, 1, 2, 3, 4, 5, 6],
         eligible: !allowed || allowed.includes(service.id),
         busy,
