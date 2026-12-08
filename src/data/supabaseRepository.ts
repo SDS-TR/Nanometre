@@ -388,6 +388,15 @@ export function createSupabaseRepository(
       fail(error);
     },
     listPayments: (input) => rows(supabase.rpc('admin_payments', { p_from: input.from, p_to: input.to })),
+    async recordOnsitePayment(input) {
+      const { error } = await supabase.rpc('admin_record_onsite_payment', {
+        p_booking: input.bookingId,
+        p_tender: input.tender,
+        p_amount: input.amountCents,
+      });
+      fail(error);
+      emit();
+    },
     async refundFee(bookingId) {
       const { error } = await supabase.rpc('admin_refund_fee', { p_booking: bookingId });
       fail(error);

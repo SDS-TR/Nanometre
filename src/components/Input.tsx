@@ -10,7 +10,7 @@ type Props = {
   placeholder?: string;
   error?: string;
   secureTextEntry?: boolean;
-  keyboardType?: 'default' | 'email-address' | 'phone-pad' | 'number-pad';
+  keyboardType?: 'default' | 'email-address' | 'phone-pad' | 'number-pad' | 'decimal-pad';
   autoCapitalize?: 'none' | 'words' | 'sentences' | 'characters';
   autoComplete?: 'email' | 'current-password' | 'new-password' | 'name' | 'off' | 'one-time-code' | 'tel';
   textContentType?: 'emailAddress' | 'password' | 'newPassword' | 'name' | 'none' | 'oneTimeCode' | 'telephoneNumber';
