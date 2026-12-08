@@ -6,7 +6,7 @@ import type { Repository } from './types';
 
 const CLASSIQUE = '30000000-0000-4000-8000-000000000001';
 
-/** Prochain jour donné (2 = mardi), au moins 3 jours après aujourd’hui à Québec. */
+/** Prochain jour donné (2 = mardi), au moins 3 jours après aujourd’hui à Montréal. */
 function nextWeekday(weekday: number, extraWeeks = 0): string {
   const base = zonedParts(new Date()).isoDate;
   const [year, month, day] = base.split('-').map(Number);

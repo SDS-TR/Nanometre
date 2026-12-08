@@ -8,7 +8,7 @@ export function demoTeamDateEnabled(dev = typeof __DEV__ !== 'undefined' && __DE
   return dev && process.env.EXPO_PUBLIC_DEMO_DATE === '1';
 }
 
-/** L’espace équipe s’ouvre sur aujourd’hui, à Québec. */
+/** L’espace équipe s’ouvre sur aujourd’hui, à Montréal. */
 export function teamDate(now: Date, demo = demoTeamDateEnabled()): string {
   const today = zonedParts(now).isoDate;
   // La journée chargée suit le seed, décalé comme lui (voir demoClock).

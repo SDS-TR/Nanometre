@@ -27,8 +27,8 @@ describe('revue moyenne', () => {
 
   it('prépare le téléphone et l’adresse du salon pour un lien', () => {
     expect(phoneTelUri('418 555-0199')).toBe('tel:4185550199');
-    expect(mapsSearchUri('425, rue Saint-Vallier Ouest', 'Québec (Québec) G1K 1K8')).toBe(
-      'https://www.google.com/maps/search/?api=1&query=425%2C%20rue%20Saint-Vallier%20Ouest%2C%20Qu%C3%A9bec%20(Qu%C3%A9bec)%20G1K%201K8',
+    expect(mapsSearchUri('8812, rue Hochelaga', 'Montréal (Québec) H1L 2M9')).toBe(
+      'https://www.google.com/maps/search/?api=1&query=8812%2C%20rue%20Hochelaga%2C%20Montr%C3%A9al%20(Qu%C3%A9bec)%20H1L%202M9',
     );
     expect(() => phoneTelUri('sans numéro')).toThrow('Téléphone invalide');
     expect(() => mapsSearchUri('  ', ' ')).toThrow('Adresse invalide');

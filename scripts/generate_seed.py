@@ -19,7 +19,7 @@ ADMIN = json.loads((ROOT / "data" / "admin_data.json").read_text())
 
 
 def load_salon_identity() -> dict[str, str]:
-    """Lit les constantes de src/domain/salonIdentity.ts. Ville et domaine : TODO à confirmer."""
+    """Lit les constantes de src/domain/salonIdentity.ts. Domaine : TODO à confirmer."""
     source = (ROOT / "src" / "domain" / "salonIdentity.ts").read_text(encoding="utf-8")
     found = dict(re.findall(r"^export const (SALON_[A-Z_]+) = '([^']*)';", source, flags=re.MULTILINE))
     required = ["SALON_NAME", "SALON_TAGLINE", "SALON_ADDRESS", "SALON_CITY", "SALON_PHONE", "SALON_DOMAIN"]
@@ -595,7 +595,7 @@ lines.append("")
 catalogue = [
     "-- Catalogue du salon. Aucun profil, aucun rendez-vous, aucun mot de passe.",
     "-- C'est le seul seed applicable à un projet hébergé, et encore : de préférence à la main.",
-    "-- Ville et domaine : TODO à confirmer (src/domain/salonIdentity.ts).",
+    "-- Domaine : TODO à confirmer (src/domain/salonIdentity.ts).",
     "",
 ] + lines
 
