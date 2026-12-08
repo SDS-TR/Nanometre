@@ -1,24 +1,24 @@
 /**
  * Identité publique du salon. Un seul endroit à modifier.
  *
- * La ville et le domaine restent à faire confirmer par le propriétaire.
- * Les chaînes reprennent les valeurs déjà utilisées dans l’application.
+ * La ville est confirmée par Daouda : Montréal, 8812, rue Hochelaga, H1L 2M9.
+ * Le domaine reste à faire confirmer.
  */
 
 export const SALON_NAME = 'Le Nanomètre';
 export const SALON_TAGLINE = 'Barbier pour hommes';
-export const SALON_ADDRESS = '425, rue Saint-Vallier Ouest';
+export const SALON_ADDRESS = '8812, rue Hochelaga';
 
-// TODO à confirmer : ville du salon. Valeur en place : les données de démo (Québec, code postal inclus).
-export const SALON_CITY = 'Québec (Québec) G1K 1K8';
+/** Confirmée. Province et code postal inclus, comme la colonne `city`. */
+export const SALON_CITY = 'Montréal (Québec) H1L 2M9';
 
 export const SALON_PHONE = '418 555-0199';
 
 // TODO à confirmer : domaine du site. Valeur en place : les liens actuels de l’application.
 export const SALON_DOMAIN = 'lenanometre.ca';
 
-/** Passe à true quand le propriétaire confirme la ville, puis mets SALON_CITY à jour. */
-export const salonCityConfirmed = false;
+/** Ville confirmée par Daouda. */
+export const salonCityConfirmed = true;
 
 /** Passe à true quand le propriétaire confirme le domaine, puis mets SALON_DOMAIN à jour. */
 export const salonDomainConfirmed = false;
@@ -39,12 +39,13 @@ export function salonContactEmail(): string {
   return salonStaffEmail('karim');
 }
 
-/** Pied de page du profil. La ville n’y figure qu’une fois confirmée. */
+/** Pied de page du profil. La ville confirmée, sans le code postal. */
 export function salonProfileCaption(): string {
   if (!salonCityConfirmed) {
     return `${SALON_NAME} · prix en dollars canadiens`;
   }
-  return `${SALON_NAME} · ${SALON_CITY} · prix en dollars canadiens`;
+  const locality = SALON_CITY.split(' (')[0] ?? SALON_CITY;
+  return `${SALON_NAME} · ${locality} · prix en dollars canadiens`;
 }
 
 export function salonPendingNote(): string | null {

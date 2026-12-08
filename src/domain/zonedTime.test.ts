@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { weekdayOfIso, zonedDateTime, zonedParts } from './zonedTime';
 
-describe('heure de Québec', () => {
+describe('heure de Montréal', () => {
   it('place le 6 octobre 2026 à 14 h 30 en HAE', () => {
     const instant = zonedDateTime('2026-10-06', 14 * 60 + 30);
     expect(instant.toISOString()).toBe('2026-10-06T18:30:00.000Z');

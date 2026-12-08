@@ -37,7 +37,7 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
     }
     await pool.query(
       `insert into public.salon_settings (id, name, tagline, address, city, gst_number, qst_number, phone, onsite_late_policy)
-       values (1, 'Le Nanomètre', 'Barbier', '425, rue Saint-Vallier Ouest', 'Québec', '123456789 RT0001', '1234567890 TQ0001', '418 555-0199', 'a_la_prochaine')`,
+       values (1, 'Le Nanomètre', 'Barbier', '8812, rue Hochelaga', 'Montréal (Québec) H1L 2M9', '123456789 RT0001', '1234567890 TQ0001', '418 555-0199', 'a_la_prochaine')`,
     );
     await pool.query(
       `insert into public.barbers (id, slug, full_name, short_name, specialty, bio, years, photo_path, sort_order)
