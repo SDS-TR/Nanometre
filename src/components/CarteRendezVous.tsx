@@ -18,10 +18,14 @@ export function CarteRendezVous({
   booking,
   onCancel,
   onPay,
+  onReschedule,
+  rescheduleHint,
 }: {
   booking: BookingView;
   onCancel?: () => void;
   onPay?: () => void;
+  onReschedule?: () => void;
+  rescheduleHint?: string;
 }) {
   const theme = useTheme();
   const badge = booking.paymentStatus === 'a_encaisser' && booking.status === 'confirme'
@@ -66,7 +70,20 @@ export function CarteRendezVous({
           Frais d’annulation tardive {formatCad(booking.feeCents)} (TPS {formatCad(booking.feeGstCents)}, TVQ {formatCad(booking.feeQstCents)} incluses)
         </Text>
       ) : null}
-      {quote.allowed && onCancel ? <Button label="Annuler" variant="secondary" onPress={onCancel} /> : null}
+      {rescheduleHint ? (
+        <Text variant="body-sm" color={theme.color.text.secondary}>
+          {rescheduleHint}
+        </Text>
+      ) : null}
+      {onReschedule ? (
+        <Button
+          label="Modifier"
+          fullWidth
+          onPress={onReschedule}
+          accessibilityLabel={`Modifier le rendez-vous du ${formatLongDate(booking.date)}, ${booking.serviceName}`}
+        />
+      ) : null}
+      {quote.allowed && onCancel ? <Button label="Annuler" variant="secondary" fullWidth onPress={onCancel} /> : null}
       {booking.status === 'en_attente_paiement' && onPay ? <Button label="Confirmer au salon" onPress={onPay} /> : null}
     </View>
   );

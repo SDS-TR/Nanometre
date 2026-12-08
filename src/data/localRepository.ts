@@ -35,6 +35,8 @@ import {
   formatLongDate,
   formatTime,
   occupancyMinutes,
+  assertMovableSlot,
+  assertClientReschedule,
   REASSIGN_TARGET_MESSAGE,
   validateServiceDetails,
   rebaseIso,
@@ -236,9 +238,9 @@ function releaseExpiredHolds(state: State, now = new Date()) {
   }
 }
 
-function busyFor(state: State, barberId: string, date: string) {
+function busyFor(state: State, barberId: string, date: string, exceptBookingId?: string) {
   const bookings = state.bookings
-    .filter((booking) => booking.barberId === barberId && booking.date === date && ACTIVE.has(booking.status))
+    .filter((booking) => booking.id !== exceptBookingId && booking.barberId === barberId && booking.date === date && ACTIVE.has(booking.status))
     .map((booking) => ({ start: booking.startMinute, end: booking.startMinute + booking.durationMinutes }));
   const blocks = state.blocks
     .filter((block) => block.barberId === barberId && block.date === date)
@@ -750,13 +752,18 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         .filter((review) => review.barberId === barberId && review.status === 'publie')
         .map((review) => ({ ...review, clientName: maskClientName(review.clientName) }));
     },
-    async getSlots({ barberId, serviceId, date, now = new Date() }) {
+    async getSlots({ barberId, serviceId, date, now = new Date(), exceptBookingId }) {
       await ready;
       releaseExpiredHolds(state, now);
       const service = state.services.find((item) => item.id === serviceId && item.active !== false);
       if (!service) {
         throw new Error('Prestation introuvable.');
       }
+      const except = state.bookings.some(
+        (booking) => booking.id === exceptBookingId && booking.clientId != null && booking.clientId === state.sessionUserId,
+      )
+        ? exceptBookingId
+        : undefined;
       const weekday = weekdayOfIso(date);
       const today = zonedParts(now);
       const earliest = date === today.isoDate ? today.minuteOfDay + 1 : undefined;
@@ -773,7 +780,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         barberId === 'any'
           ? [...chairs]
               .filter((barber) => bookable(barber.id))
-              .sort((a, b) => busyFor(state, a.id, date).length - busyFor(state, b.id, date).length)
+              .sort((a, b) => busyFor(state, a.id, date, except).length - busyFor(state, b.id, date, except).length)
           : chairs.filter((item) => item.id === barberId && bookable(item.id));
       const grid = generateSlots({
         weekday,
@@ -793,7 +800,7 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
         const slots = generateSlots({
           weekday,
           durationMinutes: service.durationMinutes,
-          busy: busyFor(state, barber.id, date),
+          busy: busyFor(state, barber.id, date, except),
           earliestStartMinute: earliest,
           openMinute: state.openMinute,
           closeMinute: state.closeMinute,
@@ -1044,6 +1051,72 @@ export function createLocalRepository(storage: KeyValueStore, options: { now?: (
     async moveBooking(input) {
       await ready;
       await admin.moveBooking(input);
+    },
+    async rescheduleMyBooking(input) {
+      await ready;
+      const user = requireUser();
+      const now = input.now ?? new Date();
+      const booking = state.bookings.find((item) => item.id === input.bookingId && item.clientId === user.id);
+      if (!booking) {
+        throw new Error('Rendez-vous introuvable.');
+      }
+      assertClientReschedule({
+        status: booking.status,
+        startsAt: zonedDateTime(booking.date, booking.startMinute),
+        now,
+      });
+      if (state.barbers.find((item) => item.id === booking.barberId)?.active === false) {
+        throw new Error('Ce coiffeur est retiré.');
+      }
+      if (state.services.find((item) => item.id === booking.serviceId)?.active === false) {
+        throw new Error('Cette prestation est retirée.');
+      }
+      if (booking.date === input.date && booking.startMinute === input.startMinute) {
+        return present(state, booking);
+      }
+      const active = new Set(['confirme', 'honore', 'en_attente_paiement']);
+      const busy = state.bookings
+        .filter(
+          (other) =>
+            other.id !== booking.id &&
+            other.barberId === booking.barberId &&
+            other.date === input.date &&
+            active.has(other.status),
+        )
+        .map((other) => ({ start: other.startMinute, end: other.startMinute + occupancyMinutes(other.durationMinutes) }));
+      const blocked = state.blocks
+        .filter((block) => block.barberId === booking.barberId && block.date === input.date)
+        .map((block) => ({ start: block.startMinute, end: block.endMinute }));
+      const allowed = state.eligibility.get(booking.barberId);
+      const hours = salonDayHours(weekdayOfIso(input.date), state.salonWeek);
+      assertMovableSlot({
+        date: input.date,
+        startMinute: input.startMinute,
+        durationMinutes: booking.durationMinutes,
+        openMinute: hours?.openMinute ?? 0,
+        closeMinute: hours?.closeMinute ?? 0,
+        salonOpen: hours !== null,
+        openWeekdays: state.schedules.get(booking.barberId) ?? [0, 1, 2, 3, 4, 5, 6],
+        eligible: !allowed || allowed.includes(booking.serviceId),
+        busy,
+        blocked,
+        now,
+      });
+      assertClientReschedule({
+        status: booking.status,
+        startsAt: zonedDateTime(booking.date, booking.startMinute),
+        now,
+        nextStartsAt: zonedDateTime(input.date, input.startMinute),
+      });
+      booking.date = input.date;
+      booking.startMinute = input.startMinute;
+      admin.notifyChange(
+        booking,
+        'changement',
+        `Ton rendez-vous est maintenant le ${formatLongDate(booking.date)} à ${formatTime(booking.startMinute)}.`,
+      );
+      emit();
+      return present(state, booking);
     },
     async honorBooking(bookingId) {
       await ready;

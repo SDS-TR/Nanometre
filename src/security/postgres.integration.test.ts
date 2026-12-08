@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { zonedParts } from '../domain/zonedTime';
 import { resolveTestDatabase } from './databaseGuard';
 
 const databaseUrl = resolveTestDatabase() ?? undefined;
@@ -1451,6 +1452,162 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       { duration: 60, minutes: 60 },
     ]);
   });
+
+  it('laisse le client déplacer son rendez-vous et refuse le reste', async () => {
+    const date = addDays(upcoming(4), 56);
+    const mine = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10';
+    const other = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11';
+    const near = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12';
+    const asClient = (sql: string, params: unknown[] = []) =>
+      withRole(pool, 'authenticated', { sub: clientId, aal: 'aal1' }, (client) => client.query(sql, params));
+    const savedHours = await pool.query<{ weekday: number; is_open: boolean; open_minute: number; close_minute: number }>(
+      `select weekday, is_open, open_minute, close_minute from public.salon_hours order by weekday`,
+    );
+    const savedSchedules = await pool.query<{ weekday: number; start_minute: number; end_minute: number }>(
+      `select weekday, start_minute, end_minute from public.schedules where barber_id = $1 order by weekday`,
+      [barberId],
+    );
+    const restore = async () => {
+      for (const row of savedHours.rows) {
+        await pool.query(`update public.salon_hours set is_open = $2, open_minute = $3, close_minute = $4 where weekday = $1`, [
+          row.weekday,
+          row.is_open,
+          row.open_minute,
+          row.close_minute,
+        ]);
+      }
+      await pool.query(`delete from public.schedules where barber_id = $1`, [barberId]);
+      for (const row of savedSchedules.rows) {
+        await pool.query(
+          `insert into public.schedules (barber_id, weekday, start_minute, end_minute) values ($1, $2, $3, $4)`,
+          [barberId, row.weekday, row.start_minute, row.end_minute],
+        );
+      }
+      await pool.query(`delete from public.blocked_slots where reason = 'Pause client'`);
+      await pool.query(`delete from public.payments where booking_id = any($1::uuid[])`, [[mine, other, near]]);
+      await pool.query(`delete from public.bookings where id = any($1::uuid[])`, [[mine, other, near]]);
+    };
+    try {
+      await pool.query(`update public.barbers set active = true where id = $1`, [barberId]);
+      await pool.query(`insert into public.barber_services (barber_id, service_id) values ($1, $2) on conflict do nothing`, [barberId, serviceId]);
+      for (const weekday of [2, 3, 4, 5, 6]) {
+        await pool.query(
+          `insert into public.schedules (barber_id, weekday, start_minute, end_minute)
+           values ($1, $2, 540, 1140)
+           on conflict (barber_id, weekday) do update set start_minute = 540, end_minute = 1140`,
+          [barberId, weekday],
+        );
+      }
+      await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = extract(dow from $1::date)::int`, [date]);
+      await pool.query(`delete from public.payments where booking_id in (select id from public.bookings where barber_id = $1 and (starts_at at time zone 'America/Toronto')::date = $2::date)`, [barberId, date]);
+      await pool.query(`delete from public.bookings where barber_id = $1 and (starts_at at time zone 'America/Toronto')::date = $2::date`, [barberId, date]);
+      await insertAt(pool, mine, date, 600);
+      await insertAt(pool, other, date, 660);
+
+      const anonExec = await pool.query(`select has_function_privilege('anon', 'public.client_reschedule(uuid, date, integer)', 'execute') as ok`);
+      const authExec = await pool.query(`select has_function_privilege('authenticated', 'public.client_reschedule(uuid, date, integer)', 'execute') as ok`);
+      expect(anonExec.rows[0].ok).toBe(false);
+      expect(authExec.rows[0].ok).toBe(true);
+      await expect(withRole(pool, 'anon', {}, (client) => client.query(`select public.client_reschedule($1::uuid, $2::date, 900)`, [mine, date]))).rejects.toThrow(/permission denied/i);
+      await expect(asClient(`update public.bookings set starts_at = starts_at + interval '1 day' where id = $1`, [mine])).rejects.toThrow(/permission denied/i);
+      await expect(
+        withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal2' }, (client) =>
+          client.query(`select public.client_reschedule($1::uuid, $2::date, 900)`, [mine, date]),
+        ),
+      ).rejects.toThrow(/introuvable/);
+
+      await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, 660)`, [mine, date])).rejects.toThrow(/n’est pas libre/);
+      await pool.query(
+        `insert into public.blocked_slots (barber_id, starts_at, ends_at, reason)
+         values ($1, ($2::timestamp + make_interval(mins => 720)) at time zone 'America/Toronto', ($2::timestamp + make_interval(mins => 780)) at time zone 'America/Toronto', 'Pause client')`,
+        [barberId, date],
+      );
+      await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, 720)`, [mine, date])).rejects.toThrow(/n’est pas libre/);
+      await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, 480)`, [mine, date])).rejects.toThrow(/hors des heures/);
+      await pool.query(`update public.salon_hours set is_open = false where weekday = 1`);
+      await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, 600)`, [mine, upcoming(1)])).rejects.toThrow(/fermé/);
+      await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440 where weekday = 1`);
+
+      const freeHour = await pool.query<{ hour: number }>(
+        `select h as hour from generate_series(1, 20) h
+         where not exists (
+           select 1 from public.bookings bk
+           where bk.barber_id = $1
+             and bk.status in ('en_attente_paiement', 'confirme', 'honore')
+             and tstzrange(bk.starts_at, bk.ends_at, '[)') && tstzrange(now() + make_interval(hours => h), now() + make_interval(hours => h, mins => 30), '[)')
+         )
+         limit 1`,
+        [barberId],
+      );
+      expect(freeHour.rows[0]?.hour).toBeGreaterThan(0);
+      await insertAt(pool, near, date, 900);
+      await pool.query(
+        `update public.bookings
+         set starts_at = now() + make_interval(hours => $2), ends_at = now() + make_interval(hours => $2, mins => 30)
+         where id = $1`,
+        [near, freeHour.rows[0].hour],
+      );
+      await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, 600)`, [near, date])).rejects.toThrow(/ne peut plus être modifié/);
+      const nearStill = await pool.query<{ starts_at: Date }>(`select starts_at from public.bookings where id = $1`, [near]);
+
+      const before = await pool.query<{ starts_at: Date }>(`select starts_at from public.bookings where id = $1`, [mine]);
+      await asClient(`select public.client_reschedule($1::uuid, $2::date, 900)`, [mine, date]);
+      const after = await pool.query<{ starts_at: Date; payment_method: string; price_cents: number }>(
+        `select starts_at, payment_method::text, price_cents from public.bookings where id = $1`,
+        [mine],
+      );
+      expect(after.rows[0].starts_at.toISOString()).not.toBe(before.rows[0].starts_at.toISOString());
+      expect(after.rows[0].payment_method).toBe('sur_place');
+      expect(after.rows[0].price_cents).toBe(3500);
+      expect(nearStill.rows[0].starts_at.toISOString()).toBe(
+        (await pool.query<{ starts_at: Date }>(`select starts_at from public.bookings where id = $1`, [near])).rows[0].starts_at.toISOString(),
+      );
+      const slots = await withRole(pool, 'anon', {}, (client) =>
+        client.query<{ data: { startMinute: number; available: boolean }[] }>(`select public.list_slots($1::uuid, $2::date, $3::uuid) as data`, [
+          serviceId,
+          date,
+          barberId,
+        ]),
+      );
+      expect(slots.rows[0].data.find((slot) => slot.startMinute === 600)?.available).toBe(true);
+      expect(slots.rows[0].data.find((slot) => slot.startMinute === 900)?.available).toBe(false);
+      const exceptMine = await asClient(`select public.list_slots($1::uuid, $2::date, $3::uuid, $4::uuid) as data`, [serviceId, date, barberId, mine]);
+      const exceptRows = (exceptMine.rows[0] as { data: { startMinute: number; available: boolean }[] }).data;
+      expect(exceptRows.find((slot) => slot.startMinute === 900)?.available).toBe(true);
+      const exceptOther = await withRole(pool, 'authenticated', { sub: ownerId, aal: 'aal1' }, (client) =>
+        client.query<{ data: { startMinute: number; available: boolean }[] }>(`select public.list_slots($1::uuid, $2::date, $3::uuid, $4::uuid) as data`, [
+          serviceId,
+          date,
+          barberId,
+          mine,
+        ]),
+      );
+      expect(exceptOther.rows[0].data.find((slot) => slot.startMinute === 900)?.available).toBe(false);
+      const audit = await pool.query(`select count(*)::int as n from public.audit_log where action = 'deplacement' and entity_id = $1 and actor_id = $2`, [mine, clientId]);
+      expect(audit.rows[0].n).toBe(1);
+
+      for (const weekday of [0, 1, 2, 3, 4, 5, 6]) {
+        await pool.query(
+          `insert into public.schedules (barber_id, weekday, start_minute, end_minute)
+           values ($1, $2, 0, 1440)
+           on conflict (barber_id, weekday) do update set start_minute = 0, end_minute = 1440`,
+          [barberId, weekday],
+        );
+      }
+      await pool.query(`update public.salon_hours set is_open = true, open_minute = 0, close_minute = 1440`);
+      const soon = soonSlot();
+      await expect(asClient(`select public.client_reschedule($1::uuid, $2::date, $3)`, [other, soon.date, soon.minute])).rejects.toThrow(/24 h/);
+      const otherStill = await pool.query<{ starts_at: Date }>(`select starts_at from public.bookings where id = $1`, [other]);
+      expect(otherStill.rows[0].starts_at.toISOString()).toBe(
+        (await pool.query<{ starts_at: Date }>(
+          `select (($1::timestamp + make_interval(mins => 660)) at time zone 'America/Toronto') as starts_at`,
+          [date],
+        )).rows[0].starts_at.toISOString(),
+      );
+    } finally {
+      await restore();
+    }
+  });
 });
 
 async function insertUser(pool: pg.Pool, id: string, email: string, name: string, role: string, barber: string | null) {
@@ -1565,4 +1722,31 @@ async function openSession(pool: pg.Pool, claims: Claims): Promise<pg.PoolClient
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function insertAt(pool: pg.Pool, id: string, date: string, minute: number) {
+  await pool.query(
+    `insert into public.bookings (
+      id, client_id, client_name, barber_id, service_id, starts_at, ends_at, duration_minutes,
+      price_cents, gst_cents, qst_cents, total_cents, payment_method, status
+    ) values (
+      $1, $2, 'Alex Gagnon', $3, $4,
+      ($5::timestamp + make_interval(mins => $6)) at time zone 'America/Toronto',
+      ($5::timestamp + make_interval(mins => $6 + 30)) at time zone 'America/Toronto',
+      30, 3500, 175, 349, 4024, 'sur_place', 'confirme'
+    )`,
+    [id, clientId, barberId, serviceId, date, minute],
+  );
+}
+
+/** Une heure dans les deux prochaines heures, sur la grille de 15 min, donc à moins de 24 h. */
+function soonSlot(): { date: string; minute: number } {
+  const parts = zonedParts(new Date(Date.now() + 2 * 60 * 60 * 1000));
+  let minute = Math.ceil(parts.minuteOfDay / 15) * 15;
+  let date = parts.isoDate;
+  if (minute > 1410) {
+    minute = 0;
+    date = addDays(date, 1);
+  }
+  return { date, minute };
 }

@@ -266,12 +266,13 @@ export function createSupabaseRepository(
     async getReviews(barberId) {
       return rows<Review[]>(supabase.rpc('visible_reviews', { p_barber: barberId }));
     },
-    async getSlots({ barberId, serviceId, date }) {
+    async getSlots({ barberId, serviceId, date, exceptBookingId }) {
       return rows<SlotView[]>(
         supabase.rpc('list_slots', {
           p_service_id: serviceId,
           p_date: date,
           p_barber_id: barberId === 'any' ? null : barberId,
+          p_except: exceptBookingId ?? null,
         }),
       );
     },
@@ -367,6 +368,16 @@ export function createSupabaseRepository(
     async moveBooking(input) {
       const { error } = await supabase.rpc('admin_move', { p_booking: input.bookingId, p_date: input.date, p_start: input.startMinute });
       fail(error);
+    },
+    async rescheduleMyBooking(input) {
+      const { error } = await supabase.rpc('client_reschedule', {
+        p_booking: input.bookingId,
+        p_date: input.date,
+        p_start: input.startMinute,
+      });
+      fail(error);
+      emit();
+      return this.getBooking(input.bookingId);
     },
     async honorBooking(bookingId) {
       const { error } = await supabase.rpc('admin_honor', { p_booking: bookingId });
