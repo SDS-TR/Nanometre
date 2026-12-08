@@ -2287,6 +2287,75 @@ describe.skipIf(!databaseUrl)('politiques et RPC sur Postgres', () => {
       expect(fn.cfg, fn.proname).toMatch(/search_path=""/);
     }
   });
+
+  it('ouvre le tableau et enregistre les horaires avec pg_safeupdate', async () => {
+    const defs = await pool.query<{ proname: string; def: string }>(
+      `select p.proname, pg_get_functiondef(p.oid) as def
+       from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname in ('admin_dashboard', 'admin_set_salon_hours')
+       order by 1`,
+    );
+    expect(defs.rows.map((row) => row.proname)).toEqual(['admin_dashboard', 'admin_set_salon_hours']);
+    for (const row of defs.rows) {
+      const deletes = [...row.def.matchAll(/\bdelete\s+from\s+[^;]*;/gi)].map((match) => match[0]);
+      expect(deletes, row.proname).not.toEqual([]);
+      for (const statement of deletes) {
+        expect(statement, row.proname).toMatch(/\bwhere\b/i);
+      }
+    }
+
+    const client = await pool.connect();
+    try {
+      let guarded = false;
+      for (const library of ['safeupdate', 'pg_safeupdate']) {
+        try {
+          await client.query(`load '${library}'`);
+          guarded = true;
+          break;
+        } catch {
+          // Cette instance Postgres ne fournit pas la bibliothèque.
+        }
+      }
+      await client.query('begin');
+      if (guarded) {
+        await client.query('create temporary table safeupdate_probe (id int) on commit drop');
+        await client.query('savepoint probe');
+        let refused = false;
+        try {
+          await client.query('delete from safeupdate_probe');
+        } catch (error) {
+          refused = error instanceof Error && /DELETE requires a WHERE clause/.test(error.message);
+          await client.query('rollback to savepoint probe');
+        }
+        expect(refused).toBe(true);
+        await client.query('delete from safeupdate_probe where true');
+      }
+      await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [ownerId]);
+      await client.query(`select set_config('request.jwt.claim.role', 'authenticated', true)`);
+      await client.query(`select set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ aal: 'aal2', role: 'authenticated', sub: ownerId }),
+      ]);
+      await client.query('set local role authenticated');
+
+      const today = torontoToday();
+      const first = await client.query<{ data: { booked: number } }>(`select public.admin_dashboard($1::date, 'jour') as data`, [today]);
+      const second = await client.query<{ data: { booked: number } }>(`select public.admin_dashboard($1::date, 'jour') as data`, [today]);
+      expect(second.rows[0].data).toEqual(first.rows[0].data);
+
+      const week = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, openMinute: 0, closeMinute: 1440 }));
+      await client.query(`select public.admin_set_salon_hours($1::jsonb, true)`, [JSON.stringify(week)]);
+      await client.query(`select public.admin_set_salon_hours($1::jsonb, true)`, [JSON.stringify(week)]);
+    } finally {
+      try {
+        await client.query('rollback');
+      } catch {
+        // La transaction est déjà annulée.
+      }
+      // pg_safeupdate reste chargé dans ce processus Postgres : on ne rend pas la connexion au pool.
+      client.release(new Error('session pg_safeupdate'));
+    }
+  });
 });
 
 async function insertUser(pool: pg.Pool, id: string, email: string, name: string, role: string, barber: string | null) {
